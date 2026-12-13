@@ -171,6 +171,10 @@
           const label = last ? new Date(last).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'never';
           return `<span style="font-size:0.75rem; color:var(--text-muted);">Last pull: ${label}</span>`;
         })()}
+        <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:var(--text-secondary);" title="JanitorAI blocks direct cross-origin fetches, so metrics fall back to this CORS proxy prefix (the encoded API URL is appended). Clear the field to disable the fallback.">
+          CORS proxy
+          <input type="text" id="mc-janitor-proxy-input" value="${esc(window.JanitorAPI ? window.JanitorAPI.getProxyPrefix() : '')}" placeholder="https://api.allorigins.win/raw?url=" spellcheck="false" style="width:260px; font-size:0.78rem; padding:3px 6px;" />
+        </label>
         ${(S.state.includePrivate || S.state.includePreRelease || S.state.includeArchived) ? `<span style="font-size:0.75rem; color:var(--text-muted);">KPIs, charts, and distribution include ${filterScopeLabel.replace(/[\(\)]/g, '').trim()} data</span>` : ''}
       </div>
 

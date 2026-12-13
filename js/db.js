@@ -1272,8 +1272,13 @@
       cursorReq.onsuccess = (e) => {
         const cursor = e.target.result;
         if (cursor) {
-          // Read only ID and timestamp — avoids loading multi-megabyte bundle strings into RAM
-          results.push({ id: cursor.value.id, createdAt: cursor.value.createdAt });
+          // A null-valued record (seen Dec 2026, likely from a restore)
+          // must not kill the walk: throwing here leaves the promise
+          // unsettled and pruning hangs silently.
+          if (cursor.value) {
+            // Read only ID and timestamp — avoids loading multi-megabyte bundle strings into RAM
+            results.push({ id: cursor.value.id, createdAt: cursor.value.createdAt });
+          }
           cursor.continue();
         } else {
           resolve(results);

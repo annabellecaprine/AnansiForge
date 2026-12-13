@@ -1282,6 +1282,12 @@
         return;
       }
 
+      if (t.id === 'mc-janitor-proxy-input') {
+        if (window.JanitorAPI) window.JanitorAPI.setProxyPrefix(t.value);
+        if (typeof showToast === 'function') showToast(t.value.trim() ? 'JanitorAI CORS proxy updated.' : 'JanitorAI CORS proxy fallback disabled.', 'info');
+        return;
+      }
+
       if (t.matches('.mc-hub-add-vault')) {
         const storyId = t.dataset.storyId;
         const compId = t.value;
