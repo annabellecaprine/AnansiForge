@@ -467,7 +467,11 @@
         if (rec) updated++;
         else failed.push({ ...res, ok: false, error: 'Bot record not found.' });
       }
-      window.JanitorAPI.setLastPullNow();
+      // Only stamp the daily-pull clock when something actually updated.
+      // Stamping on total failure (the old behavior) hid a broken fetch
+      // for weeks: each day's auto-pull failed, stamped, and waited 24h.
+      if (updated > 0) window.JanitorAPI.setLastPullNow();
+      window.JanitorAPI.setLastPullResult(updated, failed.length);
     } finally {
       bulkMetricsRunning = false;
     }
@@ -478,11 +482,13 @@
       await window.MissionControl.renderCurrentTab();
     }
 
-    if (typeof showToast === 'function') {
+    // The daily auto-pull reports its own toast; don't double up.
+    if (!silent && typeof showToast === 'function') {
       if (failed.length === 0) {
-        showToast(`📊 Metrics updated for ${updated} bot${updated === 1 ? '' : 's'}.`, 'success');
+        showToast(`📊 Metrics updated for ${updated} bot${updated === 1 ? '' : 's'}.`, 'success', 8000);
       } else {
-        showToast(`📊 Metrics updated for ${updated}; ${failed.length} failed (${failed.map(f => f.name).join(', ')}).`, 'warning');
+        // Sticky: a partial/total failure must not pop and vanish unread.
+        showToast(`📊 Metrics updated for ${updated}; ${failed.length} failed (${failed.map(f => f.name).join(', ')}). Click to dismiss.`, 'warning', 0);
       }
     }
     return { updated, failed, total: bots.length };
@@ -502,7 +508,11 @@
     runBulkMetricsUpdate({ silent: true }).then(res => {
       if (res.total === 0 || (res.updated === 0 && res.failed.length === 0)) return;
       if (typeof showToast === 'function') {
-        showToast(`☀️ Daily metrics pull: ${res.updated} bot${res.updated === 1 ? '' : 's'} updated${res.failed.length ? `, ${res.failed.length} failed` : ''}.`, 'info');
+        if (res.failed.length) {
+          showToast(`☀️ Daily metrics pull: ${res.updated} bot${res.updated === 1 ? '' : 's'} updated, ${res.failed.length} failed. Click to dismiss.`, 'warning', 0);
+        } else {
+          showToast(`☀️ Daily metrics pull: ${res.updated} bot${res.updated === 1 ? '' : 's'} updated.`, 'info', 8000);
+        }
       }
     }).catch(e => console.error('Daily metrics pull failed:', e));
   }

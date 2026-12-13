@@ -155,6 +155,8 @@
     isPullDue,
     getLastPullIso,
     setLastPullNow,
+    setLastPullResult,
+    getLastPullResult,
     isAutoPullEnabled,
     setAutoPullEnabled
   };
@@ -188,6 +190,7 @@
 
   const LS_LAST_PULL = 'anansiForge.lastMetricsPull';
   const LS_AUTO_PULL = 'anansiForge.autoMetricsPull';
+  const LS_LAST_RESULT = 'anansiForge.lastMetricsPullResult';
 
   function lsGet(k) {
     try { return window.localStorage.getItem(k); } catch (e) { return null; }
@@ -198,6 +201,23 @@
 
   function getLastPullIso() { return lsGet(LS_LAST_PULL); }
   function setLastPullNow() { lsSet(LS_LAST_PULL, new Date().toISOString()); }
+
+  /**
+   * Outcome of the most recent bulk pull ({ at, updated, failed }), kept
+   * so the Metrics tab can show it durably instead of relying on a toast
+   * that vanishes. Recorded on every bulk run, success or failure.
+   */
+  function setLastPullResult(updated, failed) {
+    lsSet(LS_LAST_RESULT, JSON.stringify({ at: new Date().toISOString(), updated, failed }));
+  }
+  function getLastPullResult() {
+    try {
+      const raw = lsGet(LS_LAST_RESULT);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
 
   /** Auto-pull defaults ON; the Metrics tab has a toggle to disable it. */
   function isAutoPullEnabled() { return lsGet(LS_AUTO_PULL) !== '0'; }

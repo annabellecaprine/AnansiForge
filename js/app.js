@@ -3,21 +3,29 @@
  */
 
 (() => {
-  // Global Toast System
-  function showToast(message, type = 'info') {
+  // Global Toast System. durationMs defaults to 3000; pass 0 for a
+  // sticky toast that stays until clicked. Any toast dismisses on click.
+  function showToast(message, type = 'info', durationMs = 3000) {
     const container = document.getElementById('toast-container');
     if (!container) return;
 
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
     toast.textContent = message;
+    toast.title = 'Click to dismiss';
+    toast.style.cursor = 'pointer';
     container.appendChild(toast);
 
-    setTimeout(() => {
+    let dismissed = false;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
       toast.classList.add('toast-exit');
       toast.addEventListener('animationend', () => toast.remove(), { once: true });
       setTimeout(() => { if (toast.parentNode) toast.remove(); }, 600);
-    }, 3000);
+    };
+    toast.addEventListener('click', dismiss);
+    if (durationMs > 0) setTimeout(dismiss, durationMs);
   }
   window.showToast = showToast;
 

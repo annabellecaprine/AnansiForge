@@ -169,7 +169,9 @@
         ${(() => {
           const last = window.JanitorAPI ? window.JanitorAPI.getLastPullIso() : null;
           const label = last ? new Date(last).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'never';
-          return `<span style="font-size:0.75rem; color:var(--text-muted);">Last pull: ${label}</span>`;
+          const result = window.JanitorAPI && window.JanitorAPI.getLastPullResult ? window.JanitorAPI.getLastPullResult() : null;
+          const resultLabel = result ? ` · last run ${result.updated} updated${result.failed ? `, ${result.failed} failed` : ''}` : '';
+          return `<span style="font-size:0.75rem; color:var(--text-muted);">Last pull: ${label}${resultLabel}</span>`;
         })()}
         <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:var(--text-secondary);" title="JanitorAI blocks direct cross-origin fetches, so metrics fall back to this CORS proxy prefix (the encoded API URL is appended). Clear the field to disable the fallback.">
           CORS proxy
