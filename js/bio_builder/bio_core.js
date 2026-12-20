@@ -677,6 +677,14 @@
         next.blocks.splice(i, 1);
         break;
       }
+      case 'setBlockLabel': {
+        const i = findIdx(op.id);
+        if (i < 0) throw new Error('Block not found.');
+        const label = String(op.label || '').trim().slice(0, 80);
+        if (label) next.blocks[i].label = label;
+        else delete next.blocks[i].label;
+        break;
+      }
       case 'setPalette': {
         next.palette = { ...next.palette, ...clone(op.palette || {}) };
         break;

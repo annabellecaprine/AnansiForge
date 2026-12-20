@@ -337,7 +337,8 @@
       <div class="bb-block-head">
         <span class="bb-drag" draggable="true" data-bb-drag="${esc(block.id)}" title="Drag to reorder">⠿</span>
         ${collapseBtn('block:' + block.id)}
-        <span class="bb-block-name">${index + 1}. ${esc(def.name)}</span>
+        <span class="bb-block-name">${index + 1}. ${esc(def.name)}${block.label ? ` - &quot;${esc(block.label)}&quot;` : ''}</span>
+        <input class="bb-block-label" type="text" data-bb-block-label value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">
         <span class="bb-block-actions">
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="-1" title="Move up">↑</button>
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="1" title="Move down">↓</button>
@@ -847,6 +848,14 @@
       updateBlockField(blockId, path, value);
     });
 
+    root.addEventListener('change', (e) => {
+      const labelInput = e.target.closest && e.target.closest('[data-bb-block-label]');
+      if (labelInput) {
+        const blockEl = labelInput.closest('[data-bb-block]');
+        if (blockEl) { applyOp({ kind: 'setBlockLabel', id: blockEl.dataset.bbBlock, label: labelInput.value }); }
+        return;
+      }
+    });
     root.addEventListener('change', async (e) => {
       const t = e.target;
       if (t.id === 'bb-picker') { await selectProject(t.value); return; }

@@ -243,4 +243,14 @@ test('registry extension: a new block type needs no editor-core changes', () => 
   assert.strictEqual(draft.blocks.length, 2);
 });
 
+test('block label is editor-only: stored on block, never exported', () => {
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'chat_thread' });
+  draft = Core.applyOperation(draft, { kind: 'setBlockLabel', id: draft.blocks[0].id, label: '  Opening banter  ' });
+  assert.strictEqual(draft.blocks[0].label, 'Opening banter');
+  assert.ok(!Core.renderDraft(draft).includes('Opening banter'));
+  draft = Core.applyOperation(draft, { kind: 'setBlockLabel', id: draft.blocks[0].id, label: '' });
+  assert.strictEqual(draft.blocks[0].label, undefined);
+});
+
 console.log(`\n${passed} tests passed.`);
