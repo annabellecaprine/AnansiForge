@@ -5192,6 +5192,8 @@ select.mc-universe-select:focus {
 .bb-menu-item:hover { border-color: var(--accent); }
 .bb-thumb { font-size: 1.2rem; }
 .bb-block-head, .bb-item-head, .bb-list-head { display: flex; align-items: center; gap: 8px; }
+.bb-blocks-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--text-secondary); font-size: .85rem; font-weight: 700; }
+.bb-blocks-toolbar span { margin-right: auto; }
 .bb-block-name { font-weight: 800; margin-right: auto; }
 .bb-drag { cursor: grab; color: var(--text-muted); padding: 2px 4px; }
 .bb-block-body { margin-top: 10px; display: grid; gap: 10px; }

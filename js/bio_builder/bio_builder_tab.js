@@ -277,6 +277,9 @@
     }
   }
 
+  const collapsed = new Set();
+  const collapseBtn = (key) => `<button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-collapse="${esc(key)}" title="${collapsed.has(key) ? 'Expand' : 'Minimize'}" aria-expanded="${!collapsed.has(key)}">${collapsed.has(key) ? '▸' : '▾'}</button>`;
+
   function listHTML(block, field, items, path) {
     const rows = (items || []).map((item, i) => {
       const itemPath = `${path}.${i}`;
@@ -284,8 +287,10 @@
         if (sub.type === 'list') return listHTML(block, sub, item[sub.key] || [], `${itemPath}.${sub.key}`);
         return fieldHTML(block, sub, item[sub.key], `${itemPath}.${sub.key}`);
       }).join('');
+      const itemKey = `item:${block.id}:${itemPath}`;
       return `<div class="bb-item" data-bb-item="${esc(itemPath)}">
         <div class="bb-item-head">
+          ${collapseBtn(itemKey)}
           <span>${esc(field.label.replace(/s$/, ''))} ${i + 1}</span>
           <span class="bb-item-actions">
             <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-item-move="${esc(itemPath)}:-1" title="Move up">↑</button>
@@ -293,7 +298,7 @@
             <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-item-dup="${esc(itemPath)}" title="Duplicate">⧉</button>
             <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-item-del="${esc(itemPath)}" title="Delete">✕</button>
           </span>
-        </div>${fields}</div>`;
+        </div>${collapsed.has(itemKey) ? '' : fields}</div>`;
     }).join('');
     return `<div class="bb-list"><div class="bb-list-head"><span>${esc(field.label)}</span>
       <button class="mc-btn mc-btn-secondary mc-btn-sm" data-bb-item-add="${esc(path)}">+ Add</button></div>${rows}</div>`;
@@ -331,6 +336,7 @@
     return `<div class="bb-block" data-bb-block="${esc(block.id)}">
       <div class="bb-block-head">
         <span class="bb-drag" draggable="true" data-bb-drag="${esc(block.id)}" title="Drag to reorder">⠿</span>
+        ${collapseBtn('block:' + block.id)}
         <span class="bb-block-name">${index + 1}. ${esc(def.name)}</span>
         <span class="bb-block-actions">
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="-1" title="Move up">↑</button>
@@ -339,7 +345,7 @@
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-delete title="Delete block">✕</button>
         </span>
       </div>
-      <div class="bb-block-body">${fields}${extra}${overridesHTML(block)}</div>
+      ${collapsed.has('block:' + block.id) ? '' : `<div class="bb-block-body">${fields}${extra}${overridesHTML(block)}</div>`}
     </div>`;
   }
 
@@ -349,7 +355,10 @@
     const groups = [...new Set(state.draft.blocks.filter(b => b.type === 'foldout' && b.data.group).map(b => b.data.group))];
     el.innerHTML = `<datalist id="bb-foldout-groups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>` +
       (state.draft.blocks.length
-        ? state.draft.blocks.map(blockHTML).join('')
+        ? `<div class="bb-blocks-toolbar"><span>${state.draft.blocks.length} block${state.draft.blocks.length === 1 ? '' : 's'}</span>
+             <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-collapse-all>Minimize all</button>
+             <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-expand-all>Expand all</button></div>` +
+          state.draft.blocks.map(blockHTML).join('')
         : '<div class="bb-empty">No blocks yet. Add one from the menu above.</div>');
   }
 
@@ -683,6 +692,23 @@
       const blockEl = t.closest('[data-bb-block]');
       const blockId = blockEl && blockEl.dataset.bbBlock;
 
+      const collapseToggle = t.closest('[data-bb-collapse]');
+      if (collapseToggle) {
+        const key = collapseToggle.dataset.bbCollapse;
+        if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
+        renderBlocks();
+        return;
+      }
+      if (t.closest('[data-bb-collapse-all]')) {
+        state.draft.blocks.forEach(b => collapsed.add('block:' + b.id));
+        renderBlocks();
+        return;
+      }
+      if (t.closest('[data-bb-expand-all]')) {
+        collapsed.clear();
+        renderBlocks();
+        return;
+      }
       if (t.id === 'bb-make-new') return makeNew();
       if (t.id === 'bb-save') return saveToBio();
       if (t.id === 'bb-copy') return copyForJanitor();
