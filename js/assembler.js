@@ -69,6 +69,25 @@
 
   function initAssembler() {
     btnAddRelation.addEventListener('click', addRelationRow);
+    document.getElementById('btn-assembler-bio-builder')?.addEventListener('click', async () => {
+      // Save first if this is an unsaved project so the builder has a bot.
+      let projectId = activeProjectId;
+      if (!projectId) {
+        const name = (projNameInput.value || '').trim();
+        if (!name) {
+          if (typeof showToast === 'function') showToast('Name the project first, or make a new bot in the Bio Builder.', 'error');
+          return;
+        }
+        const saved = await window.ForgeDB.saveProject({ name, componentIds: [...stagedIds], mappings: { ...mappings }, relationships });
+        activeProjectId = saved.id;
+        projectId = saved.id;
+      }
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      const mcView = document.getElementById('mission-control-view');
+      if (mcView) mcView.style.display = 'block';
+      document.getElementById('btn-mission-control')?.classList.add('active');
+      await window.MissionControl.openBioBuilder(projectId);
+    });
 
     // Load warning threshold preference from localStorage (default: 4000)
     const storedThreshold = localStorage.getItem('anansi_warning_threshold');
@@ -1885,6 +1904,7 @@
     createFromStory: createFromStory,
     createFromSelection: createFromSelection,
     mappingForCategory: mappingForCategory,
+    getActiveProjectId: () => activeProjectId,
     orderComponentsForProject: orderComponentsForProject
   };
 })();

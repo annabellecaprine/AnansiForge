@@ -95,6 +95,7 @@
       <td class="mc-cell-actions">
         <button class="mc-action-btn mc-pin-toggle" data-id="${comp.id}" title="${isPinned ? 'Unpin' : 'Pin'}">${isPinned ? '📌' : '☆'}</button>
         <button class="mc-action-btn" data-vault-id="${comp.id}" title="Open in Vault">✏️</button>
+        ${comp.category === 'bio' ? `<button class="mc-action-btn mc-open-bio-builder" data-id="${comp.id}" title="Open in Bio Builder">🧩</button>` : ''}
         ${comp.category === 'character' ? `<button class="mc-action-btn mc-open-interview" data-char-id="${comp.id}" data-name="${esc(comp.name)}" title="Character Voice Rapid Interview Tester">🎙️</button>` : ''}
         ${comp.category === 'character' || comp.category === 'scenario' || comp.category === 'organization' ? `<button class="mc-action-btn mc-open-delphi" data-id="${comp.id}" title="Diagnose with Delphi">🔮</button>` : ''}
       </td>
