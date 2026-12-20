@@ -217,4 +217,30 @@ test('contrast ratio sanity', () => {
   assert.ok(Core.contrastRatio(Core.DEFAULT_PALETTE.text, Core.DEFAULT_PALETTE.panel) > 7);
 });
 
+test('registry extension: a new block type needs no editor-core changes', () => {
+  // The Receipt was meant to prove this; it shipped built-in, so this
+  // throwaway block is the standing proof. Menu, forms, validation, and
+  // operations all derive from the registry entry alone.
+  Core.registerBlock({
+    type: 'test_throwaway',
+    name: 'Throwaway', thumb: '🧪',
+    description: 'Test-only block proving registry extension.',
+    fields: [
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Test heading.' },
+      { key: 'link', type: 'url', label: 'Link', purpose: 'Test URL validation.' }
+    ],
+    defaults: () => ({ heading: '', link: '' }),
+    render: (block, p) => `<div style="background:${p.panel};color:${p.text}">${Core.esc(block.data.heading)}</div>`
+  });
+  assert.ok(Core.BLOCK_ORDER.includes('test_throwaway'), 'appears in block menu order');
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'test_throwaway' });
+  draft = Core.applyOperation(draft, { kind: 'updateBlock', id: draft.blocks[0].id, patch: { heading: 'Extended' } });
+  assert.ok(Core.renderDraft(draft).includes('Extended'));
+  assert.throws(() => Core.applyOperation(draft,
+    { kind: 'updateBlock', id: draft.blocks[0].id, patch: { link: 'javascript:alert(1)' } }), /http\(s\) URL/);
+  draft = Core.applyOperation(draft, { kind: 'duplicateBlock', id: draft.blocks[0].id });
+  assert.strictEqual(draft.blocks.length, 2);
+});
+
 console.log(`\n${passed} tests passed.`);
