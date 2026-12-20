@@ -469,7 +469,7 @@
   function formatMoney(cents, symbol) {
     const sign = cents < 0 ? '-' : '';
     const abs = Math.abs(cents);
-    return `${sign}${symbol}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+    return `${sign}${symbol}${Math.floor(abs / 100).toLocaleString('en-US')}.${String(abs % 100).padStart(2, '0')}`;
   }
   function receiptTotals(data) {
     const lines = (data.lines || []).filter(l => String(l.item || '').trim() !== '' || parseMoneyToCents(l.unitPrice) !== null);
