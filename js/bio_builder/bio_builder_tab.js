@@ -316,9 +316,10 @@
       return `<div class="bb-block bb-block--unknown" data-bb-block="${esc(block.id)}">
         <div class="bb-block-head"><span>⚠ Unknown block (${esc(block.type)}) — preserved, omitted from export</span>
         <span class="bb-block-actions">
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="-1">↑</button>
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="1">↓</button>
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-delete>✕</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="-1" title="Move up">↑</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="1" title="Move down">↓</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-duplicate title="Duplicate block">⧉</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-delete title="Delete block">✕</button>
         </span></div></div>`;
     }
     const fields = def.fields.map(field => {
@@ -640,7 +641,18 @@
     // Chat: deleting/renaming speakers is handled by list ops; here a
     // speaker removal through list delete is guarded in item delete.
     applyOp({ kind: 'updateBlock', id: blockId, patch: data }, false);
-    if (block.type === 'receipt') renderBlocks();
+    if (block.type === 'receipt') {
+      // Update the total in place; re-rendering blocks here would destroy
+      // the focused input on every keystroke.
+      const updated = state.draft.blocks.find(b => b.id === blockId);
+      const blockEl = root && [...root.querySelectorAll('[data-bb-block]')].find(el => el.dataset.bbBlock === blockId);
+      const totalEl = blockEl && blockEl.querySelector('.bb-receipt-total strong');
+      if (updated && totalEl) {
+        totalEl.textContent = Core().formatMoney(
+          Core().receiptTotals(updated.data).totalCents,
+          String(updated.data.currency ?? '$'));
+      }
+    }
   }
 
   // ─── Events ─────────────────────────────────────────────────────────────
