@@ -204,7 +204,20 @@
     }).join('\n\n');
   }
 
-  function buildSystemPrompt(redacted) {
+  function buildSystemPrompt(redacted, map) {
+    // Redact image URLs embedded in context (e.g. a hand-built HTML bio)
+    // into the same placeholder map, so the model can reuse the slot and
+    // applyProposal restores the real URL. Page links (href) stay visible
+    // so credits survive conversion.
+    const redactContextImages = (text) => String(text || '').replace(
+      /(<img[^>]*\bsrc\s*=\s*")([^"]+)(")/gi,
+      (m, pre, url, post) => {
+        const existing = Object.keys(map).find(k => map[k] === url.trim());
+        if (existing) return pre + existing + post;
+        const slug = 'placeholder:existing-image-' + (Object.keys(map).length + 1);
+        map[slug] = url.trim();
+        return pre + slug + post;
+      });
     const pal = state.draft.palette;
     const contrast = Core().contrastWarnings(pal);
     const items = contextItems().filter(i => i.on);
@@ -219,7 +232,7 @@
       '## Design ambition',
       'Aim for a bio that could only belong to THIS bot, not a competent generic layout. In planning, always address palette explicitly: propose a themed palette drawn from the setting, franchise, cover description, or notes (e.g. X-Men: deep navy, gold accent, mansion-at-night) with hex values and contrast, even if your recommendation is to keep the current one — say why. Never silently keep the default palette.',
       'Use the toolbox expressively, not just panel + gallery. Match content to form: cast/forms/factions -> nested_selector or gallery; lore, rules, and spoilers -> foldouts (grouped when exclusive); in-world documents -> intake_slip or receipt; a voice sample -> chat_thread; a single striking image -> image_exhibit. Include at least one interactive element (foldout, selector, swipe gallery, exhibit) unless the user asks for purely static. Give blocks editor labels. Write eyebrow labels and headings in the world\'s own voice (in-world signage, dossier headers, channel names), not generic section titles.',
-      'When restyling an existing bio, preserve its facts and voice while improving structure; flag anything you trim and why.',
+      'When restyling an existing bio, preserve its facts and voice while improving structure; flag anything you trim and why. An existing bio may be hand-written HTML: treat it as reference content to convert into blocks, never copy its markup. Its images appear as placeholder:existing-image-N in img tags — reuse those exact placeholder values in image fields to keep the real images, with their alt text. Preserve credits and page links as markdown links.',
       'JanitorAI already displays the bot cover image above the bio — do not duplicate it as a hero image unless the user asks; design the opening to complement the cover, not repeat it.',
       'Use divider blocks between major sections so the bio breathes; dense stacking reads as a wall.',
       'Preserve existing placeholder slots and palette unless the user asks to change them; never drop an image field to empty when rebuilding. On a repair round, fix only the reported errors — do not redesign or rebuild from scratch.',
@@ -248,7 +261,7 @@
       toolboxText(),
       '',
       '## Bot context',
-      items.length ? items.map(i => `### ${i.label}\n${i.text}`).join('\n\n') : '(none selected)',
+      items.length ? items.map(i => `### ${i.label}\n${redactContextImages(i.text)}`).join('\n\n') : '(none selected)',
       notes ? `\n## Chat context notes (from the user)\n${notes}` : '',
       '',
       '## Current draft (JSON; image URLs redacted to placeholders)',
@@ -307,7 +320,7 @@
     try {
       await loadDraft(); // manual edits since last turn are the current state
       let { draft: redacted, map } = redactedDraft();
-      let systemPrompt = buildSystemPrompt(redacted);
+      let systemPrompt = buildSystemPrompt(redacted, map);
       let reply = await callModel(
         state.session.messages.map(m => ({ role: m.role, content: m.content })), systemPrompt);
       if (token !== state.sendToken) return; // cancelled; discard late response
