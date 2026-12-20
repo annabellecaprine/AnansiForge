@@ -1,7 +1,7 @@
 /**
  * db.js - IndexedDB wrapper for Anansi Forge.
  * 
- * Database: "anansi-forge" v13
+ * Database: "anansi-forge" v14
  * Stores:
  *   - "vault_components" (keyPath: "id")
  *   - "projects" (keyPath: "id")
@@ -10,7 +10,7 @@
 
 (() => {
   const DB_NAME = 'anansi-forge';
-  const DB_VERSION = 13;
+  const DB_VERSION = 14;
 
   // --- Overhaul go-live baseline (1.8) ---
   // Bradley sets OVERHAUL_GO_LIVE_ISO to the ISO timestamp of the moment
@@ -269,6 +269,15 @@
           bbStore.createIndex('updatedAt', 'updatedAt', { unique: false });
         }
 
+        // 14. Bio Assistant Sessions (v14) — per-bot chat sessions.
+        // Deliberately NOT in backups (spec v1.2 §2): the bio is the
+        // durable artifact; the conversation is scaffolding.
+        if (!db.objectStoreNames.contains('bio_assistant_sessions')) {
+          const baStore = db.createObjectStore('bio_assistant_sessions', { keyPath: 'id' });
+          baStore.createIndex('projectId', 'projectId', { unique: false });
+          baStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+
         // 11. Universes & Genres Store
         if (!db.objectStoreNames.contains('universes')) {
           const uniStore = db.createObjectStore('universes', { keyPath: 'id' });
@@ -484,11 +493,20 @@
   async function deleteProject(id) {
     markVaultDirty();
     const db = dbInstance || await initDB();
-    const storeNames = db.objectStoreNames.contains('bio_builder_records')
-      ? ['projects', 'bio_builder_records'] : ['projects'];
+    const storeNames = ['projects'];
+    if (db.objectStoreNames.contains('bio_builder_records')) storeNames.push('bio_builder_records');
+    if (db.objectStoreNames.contains('bio_assistant_sessions')) storeNames.push('bio_assistant_sessions');
     const tx = db.transaction(storeNames, 'readwrite');
     tx.objectStore('projects').delete(id);
     if (storeNames.includes('bio_builder_records')) tx.objectStore('bio_builder_records').delete(id);
+    if (storeNames.includes('bio_assistant_sessions')) {
+      const idx = tx.objectStore('bio_assistant_sessions').index('projectId');
+      const cursorReq = idx.openCursor(IDBKeyRange.only(id));
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (cursor) { cursor.delete(); cursor.continue(); }
+      };
+    }
     return new Promise((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -536,6 +554,48 @@
     if (!db.objectStoreNames.contains('bio_builder_records')) return;
     const tx = db.transaction('bio_builder_records', 'readwrite');
     return promisify(tx.objectStore('bio_builder_records').delete(projectId));
+  }
+
+  // --- Bio Assistant Sessions ---
+  // { id, projectId, title, modelProfileId, messages, context, notes,
+  //   createdAt, updatedAt }. Never exported in backups; saving a session
+  // does not mark the vault dirty.
+
+  async function getBioAssistantSessions(projectId) {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('bio_assistant_sessions')) return [];
+    const tx = db.transaction('bio_assistant_sessions', 'readonly');
+    const rows = await promisify(tx.objectStore('bio_assistant_sessions').index('projectId').getAll(projectId));
+    return (rows || []).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  }
+
+  async function getBioAssistantSession(id) {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('bio_assistant_sessions')) return null;
+    const tx = db.transaction('bio_assistant_sessions', 'readonly');
+    return (await promisify(tx.objectStore('bio_assistant_sessions').get(id))) || null;
+  }
+
+  async function saveBioAssistantSession(session) {
+    if (!session || !session.projectId) throw new Error('Bio assistant session needs a projectId.');
+    const db = dbInstance || await initDB();
+    const now = new Date().toISOString();
+    const toSave = {
+      ...session,
+      id: session.id || generateId(),
+      createdAt: session.createdAt || now,
+      updatedAt: now
+    };
+    const tx = db.transaction('bio_assistant_sessions', 'readwrite');
+    await promisify(tx.objectStore('bio_assistant_sessions').put(toSave));
+    return toSave;
+  }
+
+  async function deleteBioAssistantSession(id) {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('bio_assistant_sessions')) return;
+    const tx = db.transaction('bio_assistant_sessions', 'readwrite');
+    return promisify(tx.objectStore('bio_assistant_sessions').delete(id));
   }
 
   // --- Ensemble Run Records (D3, Ensemble Hub rebuild) ---
@@ -1693,6 +1753,10 @@
     getAllBioBuilderRecords,
     saveBioBuilderRecord,
     deleteBioBuilderRecord,
+    getBioAssistantSessions,
+    getBioAssistantSession,
+    saveBioAssistantSession,
+    deleteBioAssistantSession,
     saveEnsembleRun,
     getAllEnsembleRuns,
     getEnsembleRun,

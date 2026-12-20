@@ -66,6 +66,37 @@
     } catch (e) { return false; }
   }
 
+  // ─── Image placeholders (Bio Assistant, spec v1.2 §6) ───────────────────
+  // The model never handles real URLs; it designs with placeholder:<slug>
+  // slots and the user plugs in actual URLs in Bio Builder. Unresolved
+  // placeholders export as branded hosted images so layout reads true.
+  const PLACEHOLDER_BASE = 'https://annabellecaprine.github.io/AnansiForge/assets/';
+  const PLACEHOLDER_VARIANTS = ['landscape', 'portrait', 'square', 'banner'];
+
+  function isPlaceholderUrl(value) {
+    return typeof value === 'string' && /^placeholder:[a-z0-9][a-z0-9-]*$/i.test(value.trim());
+  }
+  function placeholderSlug(value) {
+    return isPlaceholderUrl(value) ? value.trim().slice('placeholder:'.length).toLowerCase() : '';
+  }
+  function placeholderVariant(value, aspectHint) {
+    const slug = placeholderSlug(value);
+    for (const v of PLACEHOLDER_VARIANTS) {
+      if (slug === v || slug.endsWith('-' + v)) return v;
+    }
+    if (PLACEHOLDER_VARIANTS.includes(aspectHint)) return aspectHint;
+    return 'landscape';
+  }
+  function placeholderImageUrl(value, aspectHint) {
+    return PLACEHOLDER_BASE + 'placeholder-' + placeholderVariant(value, aspectHint) + '.svg';
+  }
+  // Resolve an image field value to a renderable src, or '' if unusable.
+  function imageSrc(url, aspectHint) {
+    if (isPlaceholderUrl(url)) return placeholderImageUrl(url, aspectHint);
+    if (isValidHttpUrl(url)) return url.trim();
+    return '';
+  }
+
   function isHexColor(value) {
     return typeof value === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value.trim());
   }
@@ -160,10 +191,11 @@
   const headingStyle = (p) => `margin:2px 0 8px;font-size:1.35rem;font-weight:800;line-height:1.15;color:${p.text}`;
   const imgStyle = 'display:block;width:100%;height:auto;border-radius:8px';
 
-  function imageHtml(url, alt, decorative, style) {
-    if (!isValidHttpUrl(url)) return '';
+  function imageHtml(url, alt, decorative, style, aspectHint) {
+    const src = imageSrc(url, aspectHint);
+    if (!src) return '';
     const altText = decorative ? '' : String(alt || '');
-    return `<img src="${esc(url.trim())}" alt="${esc(altText)}" loading="lazy" style="${style || imgStyle}">`;
+    return `<img src="${esc(src)}" alt="${esc(altText)}" loading="lazy" style="${style || imgStyle}">`;
   }
 
   // ─── Block definitions ──────────────────────────────────────────────────
@@ -245,7 +277,7 @@
       const aspectCss = { landscape: 'aspect-ratio:3/2;object-fit:cover;', portrait: 'aspect-ratio:2/3;object-fit:cover;', square: 'aspect-ratio:1/1;object-fit:cover;' }[d.aspect] || '';
       const posCss = aspectCss ? `object-position:${d.cropPosition === 'top' ? 'top' : d.cropPosition === 'bottom' ? 'bottom' : 'center'};` : '';
       const cards = (d.cards || []).map(card => {
-        const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative, imgStyle + ';' + aspectCss + posCss + 'margin:0 0 10px');
+        const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative, imgStyle + ';' + aspectCss + posCss + 'margin:0 0 10px', d.aspect);
         let inner = img;
         if (card.label) inner += `<div style="${eyebrowStyle(p)}">${esc(card.label)}</div>`;
         if (card.title) inner += `<div style="font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px">${esc(card.title)}</div>`;
@@ -344,8 +376,9 @@
       const rows = (d.messages || []).map(msg => {
         const sp = speakers.get(msg.speakerId) || { name: 'Unknown', accent: p.accent };
         const accent = normalizeColor(sp.accent, p.accent);
-        const avatar = isValidHttpUrl(sp.avatarUrl)
-          ? `<img src="${esc(sp.avatarUrl.trim())}" alt="${esc(sp.avatarDecorative ? '' : (sp.avatarAlt || ''))}" loading="lazy" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex:0 0 auto">`
+        const avatarSrc = imageSrc(sp.avatarUrl, 'square');
+        const avatar = avatarSrc
+          ? `<img src="${esc(avatarSrc)}" alt="${esc(sp.avatarDecorative ? '' : (sp.avatarAlt || ''))}" loading="lazy" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex:0 0 auto">`
           : '';
         return `<div style="display:flex;gap:10px;margin:0 0 10px;align-items:flex-start">${avatar}<div style="min-width:0"><div style="font-weight:800;color:${accent}">${esc(sp.name || 'Unknown')}</div><div style="background:${p.background};border:1px solid ${accent}55;border-radius:4px 12px 12px 12px;padding:8px 12px">${renderMarkdownLite(msg.text, 'margin:0 0 6px')}</div></div></div>`;
       }).join('');
@@ -408,16 +441,17 @@
     defaults: () => ({ imageUrl: '', imageAlt: '', imageDecorative: false, caption: '', enlarge: true, originalLabel: 'View original' }),
     render(block, palette) {
       const d = block.data, p = palette;
-      if (!isValidHttpUrl(d.imageUrl)) return '';
-      const url = d.imageUrl.trim();
+      if (!imageSrc(d.imageUrl)) return '';
+      const placeholder = isPlaceholderUrl(d.imageUrl);
+      const url = imageSrc(d.imageUrl);
       const popId = `bb-exhibit-${hashString(block.id)}`;
       // JanitorAI's editor prefixes element IDs with user-content- but
       // leaves popovertarget unchanged, so buttons target the prefixed ID.
       const target = `user-content-${popId}`;
       const img = imageHtml(url, d.imageAlt, d.imageDecorative, imgStyle);
       const caption = d.caption ? `<div style="margin-top:8px;opacity:.9;font-size:.92rem">${esc(d.caption)}</div>` : '';
-      const original = `<div style="margin-top:6px"><a href="${esc(url)}" style="color:${p.accent};font-weight:700">${esc(d.originalLabel || 'View original')}</a></div>`;
-      const enlarge = d.enlarge
+      const original = placeholder ? '' : `<div style="margin-top:6px"><a href="${esc(url)}" style="color:${p.accent};font-weight:700">${esc(d.originalLabel || 'View original')}</a></div>`;
+      const enlarge = (d.enlarge && !placeholder)
         ? `<div style="margin-top:8px"><button popovertarget="${target}" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Enlarge</button></div><div id="${popId}" popover="auto" style="max-width:min(94vw,900px);max-height:92vh;overflow:auto;padding:12px;border:1px solid ${p.accent};border-radius:12px;background:${p.panel};color:${p.text}">${imageHtml(url, d.imageAlt, d.imageDecorative, imgStyle)}${caption}<div style="margin-top:8px"><button popovertarget="${target}" popovertargetaction="hide" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Close</button></div></div>`
         : '';
       return `<div style="${panelStyle(p)}">${img}${caption}${enlarge}${original}</div>`;
@@ -529,7 +563,12 @@
   function validateFieldValue(field, value, path, errors) {
     if (value === undefined || value === null || value === '') return;
     if (field.type === 'url' && !isValidHttpUrl(value)) {
-      errors.push({ path, message: `${field.label} must be an http(s) URL.` });
+      const isImageField = /Url$/.test(field.key || '');
+      if (!(isImageField && isPlaceholderUrl(value))) {
+        errors.push({ path, message: isImageField
+          ? `${field.label} must be an http(s) URL or a placeholder:<slug>.`
+          : `${field.label} must be an http(s) URL.` });
+      }
     }
     if (field.type === 'color' && !isHexColor(value)) {
       errors.push({ path, message: `${field.label} must be a hex color.` });
@@ -631,6 +670,17 @@
     switch (op.kind) {
       case 'addBlock': {
         const block = newBlock(op.type);
+        if (op.id) block.id = String(op.id);
+        if (op.data && typeof op.data === 'object') {
+          block.data = { ...block.data, ...clone(op.data) };
+          for (const field of BLOCK_TYPES[block.type].fields) {
+            if (field.type === 'list' && Array.isArray(block.data[field.key])) {
+              block.data[field.key] = block.data[field.key].map(item => ensureItemIds(field, item));
+            }
+          }
+        }
+        if (op.overrides && typeof op.overrides === 'object') block.overrides = clone(op.overrides);
+        if (op.label) block.label = String(op.label).trim().slice(0, 80);
         const at = op.index === undefined ? next.blocks.length : Math.max(0, Math.min(op.index, next.blocks.length));
         next.blocks.splice(at, 0, block);
         break;
@@ -700,7 +750,19 @@
       case 'replaceDraft': {
         const incoming = clone(op.draft || {});
         next.palette = { ...DEFAULT_PALETTE, ...(incoming.palette || {}) };
-        next.blocks = Array.isArray(incoming.blocks) ? incoming.blocks : [];
+        next.blocks = (Array.isArray(incoming.blocks) ? incoming.blocks : []).map(b => {
+          const block = { overrides: {}, ...b, id: b.id || generateId(), data: b.data || {} };
+          const def = BLOCK_TYPES[block.type];
+          if (def) {
+            block.data = { ...def.defaults(), ...block.data };
+            for (const field of def.fields) {
+              if (field.type === 'list' && Array.isArray(block.data[field.key])) {
+                block.data[field.key] = block.data[field.key].map(item => ensureItemIds(field, item));
+              }
+            }
+          }
+          return block;
+        });
         break;
       }
       default:
@@ -742,7 +804,10 @@
   function collectWarnings(draft) {
     const warnings = [];
     const checkImage = (url, alt, decorative, where) => {
-      if (isValidHttpUrl(url) && !decorative && !String(alt || '').trim()) {
+      if (isPlaceholderUrl(url)) {
+        warnings.push({ kind: 'placeholder', message: `${where} still has an unresolved image placeholder (${url.trim()}) — plug in a real URL in Bio Builder.` });
+      }
+      if ((isValidHttpUrl(url) || isPlaceholderUrl(url)) && !decorative && !String(alt || '').trim()) {
         warnings.push({ kind: 'alt', message: `${where} has an image with no alt text and is not marked decorative.` });
       }
     };
@@ -790,6 +855,181 @@
     return /<\/?(div|p|span|details|summary|img|a|strong|em|hr|br|button|table|ul|ol|li|h[1-6])\b[^>]*>/i.test(String(content ?? ''));
   }
 
+
+  // ─── Bio Assistant proposals (spec v1.2 §5) ─────────────────────────────
+  // Pure helpers: parse a model reply, validate/apply its operations to a
+  // clone, and summarize the diff. The draft is never touched on failure.
+
+  const PROPOSAL_OPS = ['addBlock', 'updateBlock', 'moveBlock', 'duplicateBlock',
+    'deleteBlock', 'setPalette', 'setOverride', 'setBlockLabel', 'replaceDraft'];
+
+  function contrastWarnings(palette) {
+    const warnings = [];
+    const pal = { ...DEFAULT_PALETTE, ...(palette || {}) };
+    const pairs = [['text', 'panel', 'Text on panel'], ['accent', 'panel', 'Accent on panel']];
+    for (const [fg, bg, label] of pairs) {
+      const ratio = contrastRatio(pal[fg], pal[bg]);
+      if (ratio !== null && ratio < 4.5) {
+        warnings.push({ kind: 'contrast', message: `${label} contrast is ${ratio.toFixed(2)}:1 (${normalizeColor(pal[fg], pal[fg])} on ${normalizeColor(pal[bg], pal[bg])}) — below 4.5:1, may be hard to read.` });
+      }
+    }
+    return warnings;
+  }
+
+  // Extract a build proposal from a model reply. Returns null for a
+  // planning (prose-only) reply; throws on malformed build attempts.
+  function parseProposal(text) {
+    const src = String(text ?? '');
+    const fences = [...src.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)];
+    if (!fences.length) return null;
+    if (fences.length > 1) throw new Error('Proposal must contain exactly one JSON block.');
+    let parsed;
+    try { parsed = JSON.parse(fences[0][1].trim()); }
+    catch (e) { throw new Error('Proposal JSON did not parse: ' + e.message); }
+    if (!parsed || !Array.isArray(parsed.operations)) {
+      throw new Error('Proposal JSON must be an object with an "operations" array.');
+    }
+    const summary = src.replace(fences[0][0], '').trim();
+    return { summary, operations: parsed.operations };
+  }
+
+  function collectImageUrls(draft) {
+    const urls = new Set();
+    const walk = (v) => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (v && typeof v === 'object') {
+        for (const [k, val] of Object.entries(v)) {
+          if (/Url$/.test(k) && isValidHttpUrl(val)) urls.add(val.trim());
+          else walk(val);
+        }
+      }
+    };
+    walk((draft && draft.blocks) || []);
+    return urls;
+  }
+
+  // Validate + apply proposal operations to a clone of draft.
+  // opts.existingPlaceholders: { 'placeholder:existing-1': 'https://…' }
+  //   redaction map — real URLs the model never saw, restored on apply.
+  // Throws with .validationErrors on any failure; draft untouched.
+  function applyProposal(draft, operations, opts = {}) {
+    if (!Array.isArray(operations) || !operations.length) {
+      throw new Error('Proposal has no operations.');
+    }
+    const errors = [];
+    const existingUrls = collectImageUrls(draft);
+    const redaction = opts.existingPlaceholders || {};
+    const ops = clone(operations);
+
+    const scan = (value, path, key) => {
+      if (typeof value === 'string') {
+        if (/<\/?[a-zA-Z][^>]*>/.test(value)) {
+          errors.push({ path, message: 'Raw HTML is not allowed in a proposal; use markdown-lite in body fields.' });
+        }
+        if (key && /Url$/.test(key) && value.trim()) {
+          const v = value.trim();
+          if (isPlaceholderUrl(v)) { /* ok, restored below if redacted */ }
+          else if (isValidHttpUrl(v) && !existingUrls.has(v)) {
+            errors.push({ path, message: `Image fields must use placeholder:<slug>, never a real URL (${v}).` });
+          } else if (!isValidHttpUrl(v)) {
+            errors.push({ path, message: `Image field must be placeholder:<slug> (got "${v}").` });
+          }
+        }
+      } else if (Array.isArray(value)) {
+        value.forEach((v, i) => scan(v, `${path}[${i}]`, null));
+      } else if (value && typeof value === 'object') {
+        for (const [k, v] of Object.entries(value)) scan(v, path ? path + '.' + k : k, k);
+      }
+    };
+    ops.forEach((op, i) => {
+      if (!op || !PROPOSAL_OPS.includes(op.kind)) {
+        errors.push({ path: `operations[${i}]`, message: `Unknown operation kind: ${op && op.kind}. Allowed: ${PROPOSAL_OPS.join(', ')}.` });
+      }
+      scan(op, `operations[${i}]`, null);
+    });
+    if (errors.length) {
+      const err = new Error(errors.map(e => e.message).join(' '));
+      err.validationErrors = errors;
+      throw err;
+    }
+
+    // Restore redacted existing-image placeholders to their real URLs.
+    const restore = (value) => {
+      if (Array.isArray(value)) return value.map(restore);
+      if (value && typeof value === 'object') {
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+          out[k] = (typeof v === 'string' && redaction[v.trim()]) ? redaction[v.trim()] : restore(v);
+        }
+        return out;
+      }
+      return value;
+    };
+
+    // Temporary ids for new blocks map to fresh real ids; later ops
+    // referencing a temp id are rewritten.
+    const tempIds = new Map();
+    let next = clone(draft);
+    for (let rawOp of ops) {
+      let op = restore(rawOp);
+      if (op.kind === 'addBlock' && (op.tempId || op.id)) {
+        const temp = String(op.tempId || op.id);
+        if (!tempIds.has(temp)) tempIds.set(temp, generateId());
+        op = { ...op, id: tempIds.get(temp) };
+        delete op.tempId;
+      } else if (op.id && tempIds.has(String(op.id))) {
+        op = { ...op, id: tempIds.get(String(op.id)) };
+      }
+      if (op.kind === 'replaceDraft' && op.draft && Array.isArray(op.draft.blocks)) {
+        op = clone(op);
+        const seen = new Set();
+        op.draft.blocks = op.draft.blocks.map(b => {
+          let id = generateId();
+          while (seen.has(id)) id = generateId();
+          seen.add(id);
+          return { ...b, id };
+        });
+      }
+      next = applyOperation(next, op);
+    }
+    return { draft: next, diff: diffSummary(draft, next) };
+  }
+
+  function blockName(block) {
+    const def = BLOCK_TYPES[block.type];
+    const base = def ? def.name : block.type;
+    return block.label ? `${base} - "${block.label}"` : base;
+  }
+
+  function diffSummary(before, after) {
+    const beforeById = new Map((before.blocks || []).map(b => [b.id, b]));
+    const afterById = new Map((after.blocks || []).map(b => [b.id, b]));
+    const added = [], removed = [], edited = [];
+    for (const b of after.blocks || []) {
+      const prev = beforeById.get(b.id);
+      if (!prev) added.push(blockName(b));
+      else if (JSON.stringify(prev) !== JSON.stringify(b)) edited.push(blockName(b));
+    }
+    for (const b of before.blocks || []) if (!afterById.has(b.id)) removed.push(blockName(b));
+    const paletteChanges = [];
+    for (const token of PALETTE_TOKENS) {
+      const from = normalizeColor((before.palette || {})[token], DEFAULT_PALETTE[token]);
+      const to = normalizeColor((after.palette || {})[token], DEFAULT_PALETTE[token]);
+      if (from !== to) paletteChanges.push(`${token}: ${from} → ${to}`);
+    }
+    const lines = [];
+    if (added.length) lines.push(`Added: ${added.join(', ')}`);
+    if (removed.length) lines.push(`Removed: ${removed.join(', ')}`);
+    if (edited.length) lines.push(`Edited: ${edited.join(', ')}`);
+    if (paletteChanges.length) lines.push(`Palette: ${paletteChanges.join('; ')}`);
+    if (!lines.length) lines.push('No changes.');
+    return {
+      added, removed, edited, paletteChanges, lines,
+      warnings: [...contrastWarnings(after.palette),
+        ...collectWarnings(after).filter(w => w.kind === 'placeholder')]
+    };
+  }
+
   const api = {
     RECORD_VERSION,
     DEFAULT_PALETTE,
@@ -820,6 +1060,16 @@
     collectWarnings,
     draftFromPlainTextBio,
     looksLikeHtml,
+    isPlaceholderUrl,
+    placeholderSlug,
+    placeholderVariant,
+    placeholderImageUrl,
+    imageSrc,
+    PLACEHOLDER_VARIANTS,
+    contrastWarnings,
+    parseProposal,
+    applyProposal,
+    diffSummary,
     receiptTotals,
     parseMoneyToCents,
     formatMoney

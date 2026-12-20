@@ -633,7 +633,8 @@
             { id: 'orgs', label: '🏢 Orgs' },
             { id: 'launchpad', label: '🚀 Launch Pad' },
             { id: 'metrics', label: '📈 Metrics' },
-            { id: 'bio-builder', label: '🧩 Bio Builder' }
+            { id: 'bio-builder', label: '🧩 Bio Builder' },
+            { id: 'bio-assistant', label: '🤖 Bio Assistant' }
         ];
         return `<div class="mc-subtab-bar">
         ${tabs.map(t => `<button class="mc-subtab${state.activeSubTab === t.id ? ' active' : ''}" data-subtab="${t.id}">${t.label}</button>`).join('')}

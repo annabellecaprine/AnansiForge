@@ -1572,6 +1572,15 @@
     if (tab !== 'bio-builder' && window.BioBuilderTab?.isMounted()) {
       await window.BioBuilderTab.unmount();
     }
+    if (tab !== 'bio-assistant' && window.BioAssistantTab?.isMounted()) {
+      await window.BioAssistantTab.unmount();
+    }
+    if (tab === 'bio-assistant' && window.BioAssistantTab?.isMounted()) {
+      view.querySelectorAll('.mc-subtab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.subtab === tab);
+      });
+      return;
+    }
     if (tab === 'bio-builder' && window.BioBuilderTab?.isMounted() && !pendingBioBuilderProjectId) {
       view.querySelectorAll('.mc-subtab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.subtab === tab);
@@ -1594,6 +1603,8 @@
         html = Tabs.renderMetrics();
       } else if (tab === 'bio-builder') {
         html = '<div id="bb-root"></div>';
+      } else if (tab === 'bio-assistant') {
+        html = '<div id="ba-root"></div>';
       }
     } catch (err) {
       console.error('Error rendering Mission Control tab:', err);
@@ -1616,6 +1627,12 @@
     const tableScrollLeft = oldTableWrap ? oldTableWrap.scrollLeft : 0;
 
     contentEl.innerHTML = html;
+
+    if (tab === 'bio-assistant' && window.BioAssistantTab) {
+      const baRoot = document.getElementById('ba-root');
+      if (window.BioAssistantTab.isMounted()) await window.BioAssistantTab.unmount();
+      if (baRoot) await window.BioAssistantTab.mount(baRoot, {});
+    }
 
     if (tab === 'bio-builder' && window.BioBuilderTab) {
       const bbRoot = document.getElementById('bb-root');

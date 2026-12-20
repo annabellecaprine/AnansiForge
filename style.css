@@ -5221,3 +5221,21 @@ select.mc-universe-select:focus {
 #bb-preview-frame { width: 100%; height: 78vh; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: #1a1d27; }
 .bb-undo { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; background: var(--bg-surface-raised); border: 1px solid var(--border-accent); border-radius: var(--radius-md); padding: 10px 14px; box-shadow: var(--shadow-md); z-index: 200; }
 .bb-receipt-total { font-weight: 700; }
+
+/* ─── Bio Assistant ───────────────────────────────────────────────────── */
+.ba-messages { display: grid; gap: 10px; max-height: 52vh; overflow-y: auto; padding: 4px 2px; margin-bottom: 12px; }
+.ba-msg { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 10px 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.ba-msg--user { border-color: var(--border-accent); }
+.ba-msg--system { color: var(--warning); font-size: .88rem; }
+.ba-msg-role { font-weight: 800; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-secondary); margin-bottom: 4px; }
+.ba-proposal-json pre { white-space: pre-wrap; font-size: .75rem; max-height: 260px; overflow: auto; }
+.ba-proposal-card { background: rgba(99, 102, 241, .10); border: 1px solid var(--border-accent); border-radius: var(--radius-md); padding: 12px 14px; margin-bottom: 12px; }
+.ba-warning { color: var(--warning); font-size: .88rem; margin-top: 4px; }
+.ba-composer textarea { width: 100%; background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 8px 10px; font: inherit; margin-bottom: 8px; }
+.ba-session { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ba-session-open { flex: 1; display: flex; justify-content: space-between; gap: 8px; background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 7px 10px; font: inherit; font-size: .88rem; cursor: pointer; text-align: left; }
+.ba-session--active .ba-session-open { border-color: var(--accent); }
+.ba-context-row { display: flex; align-items: center; gap: 8px; font-size: .88rem; margin-bottom: 6px; }
+.ba-context-row .bb-hint { margin-left: auto; margin-top: 0; }
+.bb-field--placeholder input[type="url"] { border-color: var(--warning); }
+.bb-placeholder-hint { color: var(--warning); font-size: .8rem; font-weight: 700; }

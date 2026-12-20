@@ -267,8 +267,11 @@
         return `<label class="bb-field">${label}<select ${idAttr}><option value="">— pick speaker —</option>${speakers.map(s => `<option value="${esc(s.id)}" ${s.id === value ? 'selected' : ''}>${esc(s.name || 'Unnamed')}</option>`).join('')}</select></label>`;
       }
       case 'url': {
-        const thumb = Core().isValidHttpUrl(value) ? `<img class="bb-url-thumb" src="${esc(value.trim())}" alt="" loading="lazy" onerror="this.classList.add('bb-broken')">` : '';
-        return `<label class="bb-field">${label}<span class="bb-url-row"><input type="url" ${idAttr} value="${esc(value || '')}" placeholder="https://…">${thumb}</span></label>`;
+        const isPlaceholder = Core().isPlaceholderUrl && Core().isPlaceholderUrl(value);
+        const thumbSrc = Core().imageSrc ? Core().imageSrc(value) : '';
+        const thumb = thumbSrc ? `<img class="bb-url-thumb" src="${esc(thumbSrc)}" alt="" loading="lazy" onerror="this.classList.add('bb-broken')">` : '';
+        const hint = isPlaceholder ? '<span class="bb-placeholder-hint">⚠ placeholder — plug in a real URL</span>' : '';
+        return `<label class="bb-field${isPlaceholder ? ' bb-field--placeholder' : ''}">${label}<span class="bb-url-row"><input type="url" ${idAttr} value="${esc(value || '')}" placeholder="https://…">${thumb}</span>${hint}</label>`;
       }
       default: {
         const listAttr = field.key === 'group' ? ' list="bb-foldout-groups"' : '';

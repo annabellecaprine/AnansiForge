@@ -253,4 +253,80 @@ test('block label is editor-only: stored on block, never exported', () => {
   assert.strictEqual(draft.blocks[0].label, undefined);
 });
 
+
+test('placeholder images: validation, variants, render, warnings', () => {
+  assert.ok(Core.isPlaceholderUrl('placeholder:cover-hero'));
+  assert.ok(!Core.isPlaceholderUrl('placeholder:'));
+  assert.ok(!Core.isPlaceholderUrl('https://example.com/x.png'));
+  assert.strictEqual(Core.placeholderVariant('placeholder:hero-portrait'), 'portrait');
+  assert.strictEqual(Core.placeholderVariant('placeholder:hero', 'square'), 'square');
+  assert.strictEqual(Core.placeholderVariant('placeholder:hero'), 'landscape');
+  assert.ok(Core.placeholderImageUrl('placeholder:hero-banner').endsWith('/assets/placeholder-banner.svg'));
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'image_exhibit',
+    data: { imageUrl: 'placeholder:summons', imageAlt: 'Quiet Council summons', caption: 'The summons.' } });
+  const html = Core.renderDraft(draft);
+  assert.ok(html.includes('placeholder-landscape.svg'), 'branded placeholder exported');
+  assert.ok(html.includes('alt="Quiet Council summons"'), 'description preserved as alt');
+  assert.ok(!html.includes('popovertarget'), 'no enlarge/original for placeholder');
+  const warnings = Core.collectWarnings(draft);
+  assert.ok(warnings.some(w => w.kind === 'placeholder'), 'unresolved placeholder warned');
+  assert.throws(() => Core.applyOperation(draft,
+    { kind: 'updateBlock', id: draft.blocks[0].id, patch: { imageUrl: 'placeholder:Bad Slug!' } }), /placeholder/);
+});
+
+test('proposal parse: planning vs build, malformed rejected', () => {
+  assert.strictEqual(Core.parseProposal('Just planning prose.'), null);
+  const parsed = Core.parseProposal('Summary here.\n```json\n{"operations":[{"kind":"setPalette","palette":{"accent":"#FF0000"}}]}\n```');
+  assert.strictEqual(parsed.summary, 'Summary here.');
+  assert.strictEqual(parsed.operations.length, 1);
+  assert.throws(() => Core.parseProposal('```json\n{nope}\n```'), /did not parse/);
+  assert.throws(() => Core.parseProposal('```json\n{"ops":[]}\n```'), /operations/);
+  assert.throws(() => Core.parseProposal('```json\n{"operations":[]}\n```\n```json\n{"operations":[]}\n```'), /exactly one/);
+});
+
+test('proposal apply: temp ids, diff, contrast warning, draft untouched on failure', () => {
+  const before = Core.emptyDraft();
+  const { draft, diff } = Core.applyProposal(before, [
+    { kind: 'addBlock', type: 'chat_thread', tempId: 'tmp1', label: 'Banter',
+      data: { channel: '#field', speakers: [{ id: 'sp1', name: 'Oracle', accent: '#35C4E8' }],
+              messages: [{ id: 'm1', speakerId: 'sp1', text: 'Hello.' }] } },
+    { kind: 'setBlockLabel', id: 'tmp1', label: 'Opening banter' },
+    { kind: 'setPalette', palette: { accent: '#132238' } }
+  ]);
+  assert.strictEqual(draft.blocks.length, 1);
+  assert.notStrictEqual(draft.blocks[0].id, 'tmp1');
+  assert.strictEqual(draft.blocks[0].label, 'Opening banter');
+  assert.ok(diff.added[0].includes('Opening banter'));
+  assert.ok(diff.paletteChanges.some(c => c.includes('accent')));
+  assert.ok(diff.warnings.some(w => w.kind === 'contrast'), 'low contrast flagged');
+  assert.strictEqual(before.blocks.length, 0, 'original draft untouched');
+  assert.throws(() => Core.applyProposal(before, [
+    { kind: 'addBlock', type: 'text_panel', data: { imageUrl: 'https://invented.example/x.png' } }
+  ]), /never a real URL/);
+  assert.throws(() => Core.applyProposal(before, [
+    { kind: 'addBlock', type: 'text_panel', data: { body: '<div>raw</div>' } }
+  ]), /Raw HTML/);
+  assert.throws(() => Core.applyProposal(before, [{ kind: 'nukeEverything' }]), /Unknown operation/);
+});
+
+test('proposal apply: redacted existing image restored, replaceDraft ids regenerated', () => {
+  let before = Core.emptyDraft();
+  before = Core.applyOperation(before, { kind: 'addBlock', type: 'text_panel',
+    data: { heading: 'Old', imageUrl: 'https://example.com/real.png', imageAlt: 'Real' } });
+  const { draft } = Core.applyProposal(before, [
+    { kind: 'updateBlock', id: before.blocks[0].id,
+      patch: { heading: 'New', imageUrl: 'placeholder:existing-image-1' } }
+  ], { existingPlaceholders: { 'placeholder:existing-image-1': 'https://example.com/real.png' } });
+  assert.strictEqual(draft.blocks[0].data.imageUrl, 'https://example.com/real.png');
+  assert.strictEqual(draft.blocks[0].data.heading, 'New');
+  const replaced = Core.applyProposal(before, [
+    { kind: 'replaceDraft', draft: { palette: { accent: '#C9A227' },
+      blocks: [{ id: 'model-id', type: 'foldout', label: 'Cast', data: { label: 'Cast', body: 'Notes.' } }] } }
+  ]);
+  assert.notStrictEqual(replaced.draft.blocks[0].id, 'model-id');
+  assert.strictEqual(replaced.draft.palette.accent, '#C9A227');
+  assert.ok(replaced.diff.removed.length === 1 && replaced.diff.added.length === 1);
+});
+
 console.log(`\n${passed} tests passed.`);
