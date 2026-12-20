@@ -80,7 +80,7 @@ function sampleDraft() {
 
 test('registry contains the locked v1 menu in order', () => {
   assert.deepStrictEqual(Core.BLOCK_ORDER,
-    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt']);
+    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider']);
   for (const type of Core.BLOCK_ORDER) {
     const def = Core.BLOCK_TYPES[type];
     assert.ok(def.name && def.description && def.fields.length && def.defaults && def.render, type);
@@ -336,6 +336,17 @@ test('proposal parser tolerates stray fences and think blocks', () => {
   assert.ok(parsed.summary.includes('Summary here'));
   assert.throws(() => Core.parseProposal('```json\n{"operations":[]}\n```\n```json\n{"operations":[]}\n```'),
     /exactly one/);
+});
+
+test('divider renders label/rule and blocks get breathing room', () => {
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'text_panel' });
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'divider' });
+  draft = Core.applyOperation(draft, { kind: 'updateBlock', id: draft.blocks[1].id, patch: { label: 'The Residents', style: 'ornament', size: 'large' } });
+  const html = Core.renderDraft(draft);
+  assert.ok(html.includes('THE RESIDENTS') || html.includes('The Residents'));
+  assert.ok(html.includes('✦ ✦ ✦'));
+  assert.ok(html.includes('height:14px'), 'spacer between blocks');
 });
 
 console.log(`\n${passed} tests passed.`);

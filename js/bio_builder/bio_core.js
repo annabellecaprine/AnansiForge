@@ -520,6 +520,29 @@
     }
   });
 
+  registerBlock({
+    type: 'divider',
+    name: 'Divider',
+    thumbnail: '➖',
+    description: 'Breathing room between sections: a rule, an ornament, or plain space, with an optional centered label. Use between major sections so the bio does not read as one dense wall.',
+    fields: [
+      { key: 'label', type: 'text', label: 'Label (optional)', purpose: 'Centered section label, e.g. THE RESIDENTS.' },
+      { key: 'style', type: 'choice', label: 'Style', purpose: 'Rule line, ornament, or space only.', options: ['rule', 'ornament', 'space'] },
+      { key: 'size', type: 'choice', label: 'Size', purpose: 'How much vertical space.', options: ['small', 'medium', 'large'] }
+    ],
+    defaults: () => ({ label: '', style: 'rule', size: 'medium' }),
+    render(block, palette) {
+      const d = block.data;
+      const pad = d.size === 'large' ? 30 : d.size === 'small' ? 10 : 20;
+      const label = d.label
+        ? `<div style="text-align:center;color:${palette.text};font:700 11px monospace;letter-spacing:.22em;text-transform:uppercase;margin:0 0 8px">${esc(d.label)}</div>` : '';
+      const mark = d.style === 'space' ? ''
+        : d.style === 'ornament'
+          ? `<div style="text-align:center;color:${palette.accent};font-size:15px;letter-spacing:.6em">✦ ✦ ✦</div>`
+          : `<div style="border-top:1px solid ${palette.accent}66"></div>`;
+      return `<div style="box-sizing:border-box;padding:${pad}px 8px">${label}${mark}</div>`;
+    }
+  });
 
   // ─── Draft construction & operations ────────────────────────────────────
   // Every edit — UI or future AI proposal — goes through applyOperation,
@@ -788,7 +811,7 @@
       const def = BLOCK_TYPES[block.type];
       if (!def) return ''; // unknown block: omitted from export, warned elsewhere
       return def.render(block, resolvePalette(palette, block));
-    }).join('');
+    }).filter(Boolean).join('<div style="height:14px"></div>');
     return `<div style="box-sizing:border-box;max-width:760px;margin:0 auto;padding:14px 16px;border-radius:14px;background:${bg};color:${text};font-family:system-ui,sans-serif">${inner}</div>`;
   }
 
