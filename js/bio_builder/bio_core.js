@@ -135,8 +135,10 @@
   ]);
 
   const BLOCK_TYPES = {};
+  const BLOCK_ORDER = [];
 
   function registerBlock(def) {
+    if (!BLOCK_TYPES[def.type]) BLOCK_ORDER.push(def.type);
     BLOCK_TYPES[def.type] = def;
     return def;
   }
@@ -154,7 +156,7 @@
 
   const panelStyle = (p, extra = '') =>
     `box-sizing:border-box;margin:12px 0;padding:16px 18px;border:1px solid ${p.accent}55;border-radius:12px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere${extra}`;
-  const eyebrowStyle = (p) => `color:${p.accent};font:700 11px monospace;letter-spacing:.18em;text-transform:uppercase`;
+  const eyebrowStyle = (p) => `color:${p.text};font:700 11px monospace;letter-spacing:.18em;text-transform:uppercase`;
   const headingStyle = (p) => `margin:2px 0 8px;font-size:1.35rem;font-weight:800;line-height:1.15;color:${p.text}`;
   const imgStyle = 'display:block;width:100%;height:auto;border-radius:8px';
 
@@ -484,7 +486,6 @@
     }
   });
 
-  const BLOCK_ORDER = ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt'];
 
   // ─── Draft construction & operations ────────────────────────────────────
   // Every edit — UI or future AI proposal — goes through applyOperation,

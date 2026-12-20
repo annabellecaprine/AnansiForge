@@ -1784,7 +1784,8 @@
     submitMetricSnapshot: (id) => getModals()?.submitMetricSnapshot(id),
     spawnReleaseFromStory: (id) => getModals()?.spawnReleaseFromStory(id),
     exportCompleteBackup,
-    openBioBuilder
+    openBioBuilder,
+    refreshData: loadAll
   };
 
 })();

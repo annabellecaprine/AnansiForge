@@ -178,7 +178,7 @@
       return false;
     }
     scheduleAutosave();
-    updatePreview();
+    schedulePreview();
     updateStatusLine();
     if (rerender) renderBlocks();
     return true;
@@ -353,10 +353,29 @@
         : '<div class="bb-empty">No blocks yet. Add one from the menu above.</div>');
   }
 
+  let previewTimer = null;
+  let lastPreviewHtml = null;
+  // Typing fires an edit per keystroke; reloading the preview iframe each
+  // time flickers. Debounce: render once typing pauses.
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(updatePreview, 450);
+  }
+
   function updatePreview() {
+    clearTimeout(previewTimer);
     const frame = root && root.querySelector('#bb-preview-frame');
     if (!frame) return;
     const html = state.draft.blocks.length ? Core().renderDraft(state.draft) : '';
+    if (html === lastPreviewHtml) return;
+    lastPreviewHtml = html;
+    // Preserve preview scroll across the reload so editing low in a
+    // long bio doesn't bounce the preview back to the top.
+    let scrollY = 0;
+    try { scrollY = frame.contentWindow?.scrollY || 0; } catch (e) { /* opaque origin */ }
+    frame.onload = () => {
+      try { frame.contentWindow?.scrollTo(0, scrollY); } catch (e) { /* ignore */ }
+    };
     frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:12px;background:#1a1d27;font-family:system-ui,sans-serif}</style></head><body>${Core().previewHtml(html)}</body></html>`;
     const sizeEl = root.querySelector('#bb-html-size');
     if (sizeEl) sizeEl.textContent = html ? `Bio HTML: ${new Blob([html]).size.toLocaleString()} bytes` : '';
@@ -479,6 +498,7 @@
       state.lastExport = { ...Core().contentFingerprint(html), savedAt: new Date().toISOString() };
       await flushAutosave();
       await loadLists();
+      await window.MissionControl?.refreshData?.();
       toast(`Bio saved for ${savedProject.name}.`, 'success');
       render();
     } catch (e) {
