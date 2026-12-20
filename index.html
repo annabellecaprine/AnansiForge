@@ -11,7 +11,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Fira+Code:wght@400;500&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=19.7">
+  <link rel="stylesheet" href="style.css?v=20.0">
 </head>
 
 <body>
@@ -843,6 +843,7 @@
           </button>
           <h2>Assemble Project</h2>
           <div class="view-header-actions">
+            <button id="btn-assembler-bio-builder" class="btn btn-secondary" title="Build this bot’s JanitorAI bio from blocks">🧩 Bio Builder</button>
             <button id="btn-assembler-schedule-release" class="btn btn-accent"
               title="Schedule release in Mission Control Launch Pad">🚀 Schedule Release</button>
             <button id="btn-assembler-playtest" class="btn btn-secondary">
@@ -1279,7 +1280,7 @@
 
   <!-- SCRIPTS -->
   <!-- NOTE: bump the ?v= on a script whenever its file changes. A stale cached script + new HTML breaks the app (2026-11-04: old app.js threw on the removed secondary fields and the settings gear stopped opening). -->
-  <script src="js/db.js?v=19.10"></script>
+  <script src="js/db.js?v=20.0"></script>
   <script src="js/modals/confirm_modal.js?v=17.0"></script>
   <script src="js/png-handler.js?v=19.6"></script>
   <script src="js/breakout.js?v=17.0"></script>
@@ -1292,25 +1293,26 @@
 
   <!-- UI CONTROLLERS -->
   <script src="js/parlor.js?v=17.3"></script>
-  <script src="js/assembler.js?v=19.10"></script>
+  <script src="js/assembler.js?v=20.0"></script>
   <script src="js/sandbox.js?v=17.2"></script>
   <!-- MISSION CONTROL SUB-MODULES -->
-  <script src="js/mission_control/mc_state.js?v=19.8"></script>
+  <script src="js/mission_control/mc_state.js?v=20.0"></script>
   <script src="js/mission_control/mc_charts.js?v=19.6"></script>
   <script src="js/mission_control/mc_modals.js?v=19.9"></script>
   <script src="js/mission_control/tabs/mc_overview_tab.js?v=19.5"></script>
-  <script src="js/mission_control/tabs/mc_assets_tab.js?v=19.5"></script>
+  <script src="js/mission_control/tabs/mc_assets_tab.js?v=20.0"></script>
   <script src="js/mission_control/tabs/mc_launchpad_tab.js?v=17.5"></script>
   <script src="js/mission_control/tabs/mc_stories_tab.js?v=17.5"></script>
   <script src="js/mission_control/tabs/mc_universes_tab.js?v=17.5"></script>
   <script src="js/mission_control/tabs/mc_metrics_tab.js?v=17.7"></script>
-  <script src="js/mission_control/tabs/mc_import_tab.js?v=17.5"></script>
+  <script src="js/bio_builder/bio_core.js?v=20.0"></script>
+  <script src="js/bio_builder/bio_builder_tab.js?v=20.0"></script>
 
   <script src="js/modals/interview_modal.js?v=17.5"></script>
   <script src="js/modals/universe_genre_modal.js?v=19.7"></script>
   <script src="js/modals/new_project_modal.js?v=17.5"></script>
   <script src="js/modals/delphi_modal.js?v=19.9"></script>
-  <script src="js/mission-control.js?v=19.7"></script>
+  <script src="js/mission-control.js?v=20.0"></script>
   <script src="js/omni-search.js?v=17.2"></script>
   <script src="js/app.js?v=19.11"></script>
   <!-- UNIVERSE MANAGER MODAL -->

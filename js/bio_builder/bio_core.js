@@ -1,0 +1,821 @@
+/**
+ * js/bio_builder/bio_core.js
+ * AnansiForge Bio Builder — core registry, schemas, validation,
+ * operations, and HTML renderers.
+ *
+ * Pure data in, HTML out. No DOM, no IndexedDB, no UI state: the editor
+ * (bio_builder_tab.js) and any future AI assist both work through this
+ * layer, so a block built by hand and a block built by a model are the
+ * same editable object. Loadable in Node for tests (module.exports).
+ */
+(() => {
+  'use strict';
+
+  const RECORD_VERSION = 1;
+
+  const DEFAULT_PALETTE = { background: '#0B1420', panel: '#132238', text: '#F4F7FB', accent: '#35C4E8' };
+
+  const PALETTE_PRESETS = [
+    { id: 'default', name: 'Neutral Dark', palette: { ...DEFAULT_PALETTE } },
+    { id: 'watchtower', name: 'Watchtower', palette: { background: '#081426', panel: '#10233F', text: '#F5F9FF', accent: '#38BDF8' } },
+    { id: 'juniper', name: 'Juniper', palette: { background: '#16241B', panel: '#213528', text: '#F3EAD8', accent: '#C9A227' } },
+    { id: 'paper', name: 'Paper', palette: { background: '#EFE6D4', panel: '#FBF6EA', text: '#2B2118', accent: '#8A4B2A' } },
+    { id: 'monochrome', name: 'Monochrome', palette: { background: '#111111', panel: '#1D1D1D', text: '#F2F2F2', accent: '#BDBDBD' } }
+  ];
+
+  const PALETTE_TOKENS = ['background', 'panel', 'text', 'accent'];
+
+  // ─── Small utilities ────────────────────────────────────────────────────
+
+  function generateId() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = (Math.random() * 16) | 0;
+      return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+    });
+  }
+
+  const esc = (s) => String(s ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  const clone = (v) => JSON.parse(JSON.stringify(v ?? null));
+
+  // FNV-1a 32-bit, hex. Deterministic across sessions; used for stale
+  // detection and stable group names, not for security.
+  function hashString(str) {
+    let h = 0x811c9dc5;
+    const s = String(str ?? '');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  }
+
+  function contentFingerprint(html) {
+    const s = String(html ?? '');
+    return { hash: hashString(s), length: s.length };
+  }
+
+  function isValidHttpUrl(value) {
+    if (!value || typeof value !== 'string') return false;
+    try {
+      const u = new URL(value.trim());
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch (e) { return false; }
+  }
+
+  function isHexColor(value) {
+    return typeof value === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value.trim());
+  }
+
+  function normalizeColor(value, fallback) {
+    if (!isHexColor(value)) return fallback;
+    let hex = value.trim().slice(1);
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    return '#' + hex.toUpperCase();
+  }
+
+  // WCAG contrast ratio between two hex colors; null if unparseable.
+  function contrastRatio(a, b) {
+    const lum = (hex) => {
+      if (!isHexColor(hex)) return null;
+      let h = hex.trim().slice(1);
+      if (h.length === 3) h = h.split('').map(c => c + c).join('');
+      const rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+        .map(v => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+      return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    };
+    const la = lum(a), lb = lum(b);
+    if (la === null || lb === null) return null;
+    const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
+    return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+  }
+
+  // ─── Markdown-lite ──────────────────────────────────────────────────────
+  // **bold**, *italic*, [label](https://…), blank-line paragraphs,
+  // single line breaks preserved, --- divider. Everything else escaped.
+
+  function renderInline(text) {
+    let out = esc(text);
+    // Links first (on escaped text; URL chars survive escaping except & → &amp; which is correct in href)
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => {
+      const cleanUrl = url.replace(/&amp;/g, '&');
+      if (!isValidHttpUrl(cleanUrl)) return m;
+      return `<a href="${esc(cleanUrl)}">${label}</a>`;
+    });
+    out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    return out;
+  }
+
+  function renderMarkdownLite(text, pStyle) {
+    const src = String(text ?? '').replace(/\r\n/g, '\n').trim();
+    if (!src) return '';
+    const style = pStyle ? ` style="${pStyle}"` : '';
+    return src.split(/\n{2,}/).map(para => {
+      const trimmed = para.trim();
+      if (trimmed === '---') return '<hr style="border:0;border-top:1px solid currentColor;opacity:.35;margin:10px 0">';
+      const lines = trimmed.split('\n').map(l => renderInline(l.trim())).join('<br>');
+      return `<p${style}>${lines}</p>`;
+    }).join('');
+  }
+
+  // ─── Field schemas ──────────────────────────────────────────────────────
+  // Machine-readable: the editor form is generated from these, and the
+  // same schemas describe blocks to a future AI assist.
+  // Types: text | markdown | url | color | toggle | choice | number |
+  //        money | image (url+alt+decorative) | list (repeatable items)
+
+  const imageFields = (prefix) => ([
+    { key: prefix + 'Url', type: 'url', label: 'Image URL', purpose: 'Hosted image address (JanitorAI gallery URLs work). Leave blank for no image.' },
+    { key: prefix + 'Alt', type: 'text', label: 'Alt text', purpose: 'Describes the image for readers who cannot see it.' },
+    { key: prefix + 'Decorative', type: 'toggle', label: 'Decorative only', purpose: 'Mark when the image carries no information; alt text is then not needed.' }
+  ]);
+
+  const BLOCK_TYPES = {};
+
+  function registerBlock(def) {
+    BLOCK_TYPES[def.type] = def;
+    return def;
+  }
+
+  // Resolve palette tokens for a block: shared palette + block overrides.
+  function resolvePalette(draftPalette, block) {
+    const base = { ...DEFAULT_PALETTE, ...(draftPalette || {}) };
+    const over = (block && block.overrides) || {};
+    const out = {};
+    for (const token of PALETTE_TOKENS) {
+      out[token] = normalizeColor(over[token] || base[token], DEFAULT_PALETTE[token]);
+    }
+    return out;
+  }
+
+  const panelStyle = (p, extra = '') =>
+    `box-sizing:border-box;margin:12px 0;padding:16px 18px;border:1px solid ${p.accent}55;border-radius:12px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere${extra}`;
+  const eyebrowStyle = (p) => `color:${p.accent};font:700 11px monospace;letter-spacing:.18em;text-transform:uppercase`;
+  const headingStyle = (p) => `margin:2px 0 8px;font-size:1.35rem;font-weight:800;line-height:1.15;color:${p.text}`;
+  const imgStyle = 'display:block;width:100%;height:auto;border-radius:8px';
+
+  function imageHtml(url, alt, decorative, style) {
+    if (!isValidHttpUrl(url)) return '';
+    const altText = decorative ? '' : String(alt || '');
+    return `<img src="${esc(url.trim())}" alt="${esc(altText)}" loading="lazy" style="${style || imgStyle}">`;
+  }
+
+  // ─── Block definitions ──────────────────────────────────────────────────
+
+  registerBlock({
+    type: 'text_panel',
+    name: 'Text & Panel',
+    thumbnail: '▭',
+    description: 'A styled panel with an optional eyebrow label, heading, body text, and image. The default block for premises, hooks, and section copy.',
+    fields: [
+      { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the heading, e.g. WATCHTOWER // CASE FILE.' },
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Panel title.' },
+      { key: 'body', type: 'markdown', label: 'Body', purpose: 'Main copy. Markdown-lite: **bold**, *italic*, links, blank-line paragraphs.' },
+      { key: 'callout', type: 'toggle', label: 'Callout style', purpose: 'Accent left border and tinted fill, for warnings or alerts.' },
+      ...imageFields('image'),
+      { key: 'imagePosition', type: 'choice', label: 'Image position', options: ['top', 'bottom'], purpose: 'Where the image sits relative to the text.' }
+    ],
+    defaults: () => ({ eyebrow: '', heading: '', body: '', callout: false, imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'top' }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const img = imageHtml(d.imageUrl, d.imageAlt, d.imageDecorative, imgStyle + ';margin:0 0 12px');
+      const imgBottom = imageHtml(d.imageUrl, d.imageAlt, d.imageDecorative, imgStyle + ';margin:12px 0 0');
+      const extra = d.callout ? `;border-left:4px solid ${p.accent}` : '';
+      let inner = '';
+      if (d.imagePosition !== 'bottom') inner += img;
+      if (d.eyebrow) inner += `<div style="${eyebrowStyle(p)}">${esc(d.eyebrow)}</div>`;
+      if (d.heading) inner += `<div style="${headingStyle(p)}">${esc(d.heading)}</div>`;
+      inner += renderMarkdownLite(d.body, 'margin:0 0 10px');
+      if (d.imagePosition === 'bottom') inner += imgBottom;
+      return `<div style="${panelStyle(p, extra)}">${inner}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'foldout',
+    name: 'Foldout',
+    thumbnail: '▾',
+    description: 'A click-to-open disclosure for cast notes, scene options, credits, and exhibits. Independent by default; foldouts sharing a named group open one at a time.',
+    fields: [
+      { key: 'label', type: 'text', label: 'Label', purpose: 'The always-visible summary line.' },
+      { key: 'body', type: 'markdown', label: 'Body', purpose: 'Revealed copy. Markdown-lite supported.' },
+      { key: 'defaultOpen', type: 'toggle', label: 'Open by default', purpose: 'Starts expanded when the bio loads.' },
+      { key: 'group', type: 'text', label: 'Exclusive group (optional)', purpose: 'Foldouts with the same group name open one at a time. Blank = independent.' }
+    ],
+    defaults: () => ({ label: '', body: '', defaultOpen: false, group: '' }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const group = String(d.group || '').trim();
+      const nameAttr = group ? ` name="bb-g-${hashString(group.toLowerCase())}"` : '';
+      const openAttr = d.defaultOpen ? ' open' : '';
+      return `<details${nameAttr}${openAttr} style="box-sizing:border-box;margin:8px 0;padding:10px 14px;border:1px solid ${p.accent}55;border-radius:10px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere"><summary style="cursor:pointer;font-weight:700;color:${p.text}">${esc(d.label || 'Details')}</summary><div style="margin-top:8px">${renderMarkdownLite(d.body, 'margin:0 0 10px')}</div></details>`;
+    }
+  });
+
+  registerBlock({
+    type: 'gallery',
+    name: 'Gallery',
+    thumbnail: '▦',
+    description: 'Repeatable cards in a swipeable row or wrapping grid. Cards can be text-only or carry an image, label, title, and caption. Aspect choice applies to the whole gallery.',
+    fields: [
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Optional gallery title.' },
+      { key: 'layout', type: 'choice', label: 'Layout', options: ['swipe', 'grid'], purpose: 'Swipe Row scrolls sideways; Wrapping Grid flows onto new rows.' },
+      { key: 'aspect', type: 'choice', label: 'Image aspect', options: ['natural', 'landscape', 'portrait', 'square'], purpose: 'Natural keeps each image as-is; others crop uniformly (landscape 3:2, portrait 2:3).' },
+      { key: 'cropPosition', type: 'choice', label: 'Crop position', options: ['top', 'center', 'bottom'], purpose: 'Which part of the image survives a uniform crop.' },
+      {
+        key: 'cards', type: 'list', label: 'Cards', purpose: 'One card per exhibit, portrait, or scene.',
+        itemFields: [
+          ...imageFields('image'),
+          { key: 'label', type: 'text', label: 'Label', purpose: 'Small label, e.g. EXHIBIT A.' },
+          { key: 'title', type: 'text', label: 'Title', purpose: 'Card title.' },
+          { key: 'caption', type: 'text', label: 'Caption', purpose: 'Short caption under the title.' }
+        ],
+        itemDefaults: () => ({ imageUrl: '', imageAlt: '', imageDecorative: false, label: '', title: '', caption: '' })
+      }
+    ],
+    defaults: () => ({ heading: '', layout: 'swipe', aspect: 'natural', cropPosition: 'center', cards: [] }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const aspectCss = { landscape: 'aspect-ratio:3/2;object-fit:cover;', portrait: 'aspect-ratio:2/3;object-fit:cover;', square: 'aspect-ratio:1/1;object-fit:cover;' }[d.aspect] || '';
+      const posCss = aspectCss ? `object-position:${d.cropPosition === 'top' ? 'top' : d.cropPosition === 'bottom' ? 'bottom' : 'center'};` : '';
+      const cards = (d.cards || []).map(card => {
+        const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative, imgStyle + ';' + aspectCss + posCss + 'margin:0 0 10px');
+        let inner = img;
+        if (card.label) inner += `<div style="${eyebrowStyle(p)}">${esc(card.label)}</div>`;
+        if (card.title) inner += `<div style="font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px">${esc(card.title)}</div>`;
+        if (card.caption) inner += `<div style="opacity:.85;font-size:.92rem">${esc(card.caption)}</div>`;
+        const flex = d.layout === 'grid'
+          ? 'box-sizing:border-box;min-width:0;padding:14px;border-radius:12px'
+          : 'box-sizing:border-box;flex:0 0 min(82%,250px);scroll-snap-align:start;padding:14px;border-radius:12px';
+        return `<div style="${flex};background:${p.panel};color:${p.text};border:1px solid ${p.accent}44;line-height:1.45;overflow-wrap:anywhere">${inner}</div>`;
+      }).join('');
+      const rowStyle = d.layout === 'grid'
+        ? 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;padding:4px'
+        : 'display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity;padding:8px 4px';
+      const heading = d.heading ? `<div style="${headingStyle(p)};margin:12px 0 4px">${esc(d.heading)}</div>` : '';
+      return `${heading}<div tabindex="0" role="region" aria-label="${esc(d.heading || 'Gallery')}" style="${rowStyle}">${cards}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'nested_selector',
+    name: 'Nested Selector',
+    thumbnail: '☰',
+    description: 'Two-level selector: exclusive outer items (forms, suits, dossiers), each with an optional image, intro, and inner readouts grouped per item. Inner state persists while switching outer items.',
+    fields: [
+      { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the heading.' },
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Selector title, e.g. LUNA // CONFIGURATION SELECTOR.' },
+      {
+        key: 'items', type: 'list', label: 'Outer items', purpose: 'One per form/configuration. Numbering is generated from position.',
+        itemFields: [
+          { key: 'name', type: 'text', label: 'Name', purpose: 'Item name, e.g. Autonomous.' },
+          { key: 'subtitle', type: 'text', label: 'Subtitle', purpose: 'Tagline, e.g. The Companion.' },
+          ...imageFields('image'),
+          { key: 'intro', type: 'markdown', label: 'Intro', purpose: 'Optional copy above the readouts.' },
+          {
+            key: 'readouts', type: 'list', label: 'Inner readouts', purpose: 'Labelled disclosures inside this item only.',
+            itemFields: [
+              { key: 'label', type: 'text', label: 'Label', purpose: 'Readout label, e.g. Sensors.' },
+              { key: 'body', type: 'markdown', label: 'Body', purpose: 'Readout copy.' }
+            ],
+            itemDefaults: () => ({ label: '', body: '' })
+          }
+        ],
+        itemDefaults: () => ({ name: '', subtitle: '', imageUrl: '', imageAlt: '', imageDecorative: false, intro: '', readouts: [{ id: generateId(), label: 'Sensors', body: '' }] })
+      }
+    ],
+    defaults: () => ({ eyebrow: '', heading: '', items: [] }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const outerName = `bb-sel-${hashString(block.id)}`;
+      const items = (d.items || []).map((item, idx) => {
+        const num = String(idx + 1).padStart(2, '0');
+        const title = [item.name, item.subtitle].filter(Boolean).join(' · ');
+        const img = imageHtml(item.imageUrl, item.imageAlt, item.imageDecorative, imgStyle + ';margin:0 0 12px');
+        const innerName = `bb-sel-${hashString(block.id + ':' + (item.id || idx))}`;
+        const readouts = (item.readouts || []).map((r, ri) =>
+          `<details name="${innerName}"${ri === 0 ? ' open' : ''} style="margin:6px 0;padding:8px 12px;border:1px solid ${p.accent}44;border-radius:8px;background:${p.background};color:${p.text}"><summary style="cursor:pointer;font-weight:700">${esc(r.label || 'Readout')}</summary><div style="margin-top:6px">${renderMarkdownLite(r.body, 'margin:0 0 8px')}</div></details>`
+        ).join('');
+        return `<details name="${outerName}"${idx === 0 ? ' open' : ''} style="box-sizing:border-box;margin:8px 0;padding:12px 14px;border:1px solid ${p.accent}55;border-radius:10px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere"><summary style="cursor:pointer;font-weight:800">${num} / ${esc(title || 'Item')}</summary><div style="margin-top:10px">${img}${renderMarkdownLite(item.intro, 'margin:0 0 10px')}${readouts}</div></details>`;
+      }).join('');
+      let head = '';
+      if (d.eyebrow) head += `<div style="${eyebrowStyle(p)};margin-top:12px">${esc(d.eyebrow)}</div>`;
+      if (d.heading) head += `<div style="${headingStyle(p)}">${esc(d.heading)}</div>`;
+      return `${head}${items}`;
+    }
+  });
+
+  registerBlock({
+    type: 'chat_thread',
+    name: 'Chat Thread',
+    thumbnail: '💬',
+    description: 'A fictional message thread: channel title, a speaker roster defined once (name, accent, optional avatar URL), and message rows that pick a speaker.',
+    fields: [
+      { key: 'channel', type: 'text', label: 'Channel title', purpose: 'Thread heading, e.g. #field-team.' },
+      { key: 'subtitle', type: 'text', label: 'Subtitle', purpose: 'Optional line under the channel title.' },
+      {
+        key: 'speakers', type: 'list', label: 'Speakers', purpose: 'Define each speaker once; renaming or recoloring updates all their messages.',
+        itemFields: [
+          { key: 'name', type: 'text', label: 'Display name', purpose: 'Name shown on messages.' },
+          { key: 'accent', type: 'color', label: 'Accent color', purpose: 'Speaker name/bubble accent.' },
+          ...imageFields('avatar')
+        ],
+        itemDefaults: () => ({ name: '', accent: '#35C4E8', avatarUrl: '', avatarAlt: '', avatarDecorative: true })
+      },
+      {
+        key: 'messages', type: 'list', label: 'Messages', purpose: 'One row per message, in order.',
+        itemFields: [
+          { key: 'speakerId', type: 'speaker', label: 'Speaker', purpose: 'Who sent this message.' },
+          { key: 'text', type: 'markdown', label: 'Message', purpose: 'Message copy. Markdown-lite supported.' }
+        ],
+        itemDefaults: () => ({ speakerId: '', text: '' })
+      }
+    ],
+    defaults: () => ({ channel: '', subtitle: '', speakers: [], messages: [] }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const speakers = new Map((d.speakers || []).map(s => [s.id, s]));
+      const rows = (d.messages || []).map(msg => {
+        const sp = speakers.get(msg.speakerId) || { name: 'Unknown', accent: p.accent };
+        const accent = normalizeColor(sp.accent, p.accent);
+        const avatar = isValidHttpUrl(sp.avatarUrl)
+          ? `<img src="${esc(sp.avatarUrl.trim())}" alt="${esc(sp.avatarDecorative ? '' : (sp.avatarAlt || ''))}" loading="lazy" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex:0 0 auto">`
+          : '';
+        return `<div style="display:flex;gap:10px;margin:0 0 10px;align-items:flex-start">${avatar}<div style="min-width:0"><div style="font-weight:800;color:${accent}">${esc(sp.name || 'Unknown')}</div><div style="background:${p.background};border:1px solid ${accent}55;border-radius:4px 12px 12px 12px;padding:8px 12px">${renderMarkdownLite(msg.text, 'margin:0 0 6px')}</div></div></div>`;
+      }).join('');
+      let head = '';
+      if (d.channel) head += `<div style="font-weight:800;font-size:1.1rem;color:${p.text}">${esc(d.channel)}</div>`;
+      if (d.subtitle) head += `<div style="opacity:.8;font-size:.9rem;margin-bottom:10px">${esc(d.subtitle)}</div>`;
+      return `<div style="${panelStyle(p)}">${head}${rows}</div>`;
+    }
+  });
+
+  const paperFields = () => ([
+    { key: 'paper', type: 'color', label: 'Paper color', purpose: 'Slip/receipt background.' },
+    { key: 'ink', type: 'color', label: 'Ink color', purpose: 'Slip/receipt text.' }
+  ]);
+  const tornEdgeStyle = 'mask:conic-gradient(from 135deg at 50% 0,#000 90deg,transparent 0) top/10px 5px repeat-x,linear-gradient(#000 0 0) center/100% calc(100% - 9px) no-repeat,conic-gradient(from -45deg at 50% 100%,#000 90deg,transparent 0) bottom/10px 5px repeat-x;';
+
+  registerBlock({
+    type: 'intake_slip',
+    name: 'Intake Slip',
+    thumbnail: '🧾',
+    description: 'A paper evidence/intake slip: heading, label/value rows, optional torn edge. Readable as a plain rectangle if the edge effect is stripped.',
+    fields: [
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Slip title, e.g. EVIDENCE INTAKE.' },
+      {
+        key: 'rows', type: 'list', label: 'Rows', purpose: 'Label/value pairs.',
+        itemFields: [
+          { key: 'label', type: 'text', label: 'Label', purpose: 'Row label, e.g. STATUS.' },
+          { key: 'value', type: 'text', label: 'Value', purpose: 'Row value.' }
+        ],
+        itemDefaults: () => ({ label: '', value: '' })
+      },
+      { key: 'note', type: 'markdown', label: 'Note', purpose: 'Optional closing line.' },
+      { key: 'tornEdge', type: 'toggle', label: 'Torn edge', purpose: 'Serrated paper edge effect.' },
+      ...paperFields()
+    ],
+    defaults: () => ({ heading: '', rows: [], note: '', tornEdge: true, paper: '#F4EFE5', ink: '#302923' }),
+    render(block, palette) {
+      const d = block.data;
+      const paper = normalizeColor(d.paper, '#F4EFE5'), ink = normalizeColor(d.ink, '#302923');
+      const rows = (d.rows || []).filter(r => r.label || r.value).map(r =>
+        `<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px"><span>${esc(r.label)}</span><strong>${esc(r.value)}</strong></div>`
+      ).join('');
+      const head = d.heading ? `<div style="text-align:center;font-weight:800">${esc(d.heading)}</div><hr style="border:0;border-top:1px dashed ${ink}88;margin:10px 0">` : '';
+      const note = d.note ? `<hr style="border:0;border-top:1px dashed ${ink}88;margin:10px 0">${renderMarkdownLite(d.note, 'margin:0 0 6px')}` : '';
+      return `<div style="box-sizing:border-box;max-width:420px;margin:14px auto;padding:20px;background:${paper};color:${ink};font:14px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;${d.tornEdge ? tornEdgeStyle : 'border-radius:4px;'}">${head}${rows}${note}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'image_exhibit',
+    name: 'Image Exhibit',
+    thumbnail: '🖼',
+    description: 'A framed image with caption, optional native enlarge (popover), and a labeled link to the original as fallback.',
+    fields: [
+      ...imageFields('image'),
+      { key: 'caption', type: 'text', label: 'Caption', purpose: 'Caption under the image.' },
+      { key: 'enlarge', type: 'toggle', label: 'Enlarge button', purpose: 'Native popover enlargement. Buttons target the ID JanitorAI produces.' },
+      { key: 'originalLabel', type: 'text', label: 'Original link label', purpose: 'Text of the fallback link to the full image.' }
+    ],
+    defaults: () => ({ imageUrl: '', imageAlt: '', imageDecorative: false, caption: '', enlarge: true, originalLabel: 'View original' }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      if (!isValidHttpUrl(d.imageUrl)) return '';
+      const url = d.imageUrl.trim();
+      const popId = `bb-exhibit-${hashString(block.id)}`;
+      // JanitorAI's editor prefixes element IDs with user-content- but
+      // leaves popovertarget unchanged, so buttons target the prefixed ID.
+      const target = `user-content-${popId}`;
+      const img = imageHtml(url, d.imageAlt, d.imageDecorative, imgStyle);
+      const caption = d.caption ? `<div style="margin-top:8px;opacity:.9;font-size:.92rem">${esc(d.caption)}</div>` : '';
+      const original = `<div style="margin-top:6px"><a href="${esc(url)}" style="color:${p.accent};font-weight:700">${esc(d.originalLabel || 'View original')}</a></div>`;
+      const enlarge = d.enlarge
+        ? `<div style="margin-top:8px"><button popovertarget="${target}" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Enlarge</button></div><div id="${popId}" popover="auto" style="max-width:min(94vw,900px);max-height:92vh;overflow:auto;padding:12px;border:1px solid ${p.accent};border-radius:12px;background:${p.panel};color:${p.text}">${imageHtml(url, d.imageAlt, d.imageDecorative, imgStyle)}${caption}<div style="margin-top:8px"><button popovertarget="${target}" popovertargetaction="hide" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Close</button></div></div>`
+        : '';
+      return `<div style="${panelStyle(p)}">${img}${caption}${enlarge}${original}</div>`;
+    }
+  });
+
+  // Receipt — added through the registry like every other block; the
+  // editor core has no receipt-specific code. (Registry-extension test.)
+  function parseMoneyToCents(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const n = typeof value === 'number' ? value : Number(String(value).replace(/[^0-9.\-]/g, ''));
+    if (!Number.isFinite(n)) return null;
+    return Math.round(n * 100);
+  }
+  function formatMoney(cents, symbol) {
+    const sign = cents < 0 ? '-' : '';
+    const abs = Math.abs(cents);
+    return `${sign}${symbol}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+  }
+  function receiptTotals(data) {
+    const lines = (data.lines || []).filter(l => String(l.item || '').trim() !== '' || parseMoneyToCents(l.unitPrice) !== null);
+    let total = 0;
+    const computed = lines.map(l => {
+      const qty = Number.isInteger(Number(l.quantity)) ? Number(l.quantity) : 0;
+      const unit = parseMoneyToCents(l.unitPrice) ?? 0;
+      const lineTotal = qty * unit;
+      total += lineTotal;
+      return { ...l, quantity: qty, unitCents: unit, lineTotalCents: lineTotal };
+    });
+    return { lines: computed, totalCents: total };
+  }
+
+  registerBlock({
+    type: 'receipt',
+    name: 'Receipt',
+    thumbnail: '🧮',
+    description: 'An itemized paper receipt: quantity × item × unit price lines with a computed total. Negative lines are comps/discounts. No tax or tip machinery.',
+    fields: [
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Receipt title, e.g. BAR TAB.' },
+      { key: 'currency', type: 'text', label: 'Currency symbol', purpose: 'Prefix for amounts; fictional units allowed.' },
+      {
+        key: 'lines', type: 'list', label: 'Lines', purpose: 'Whole-number quantities; negative price = comp/discount.',
+        itemFields: [
+          { key: 'quantity', type: 'number', label: 'Qty', purpose: 'Whole number.' },
+          { key: 'item', type: 'text', label: 'Item', purpose: 'Line item name.' },
+          { key: 'unitPrice', type: 'money', label: 'Unit price', purpose: 'Price per unit.' }
+        ],
+        itemDefaults: () => ({ quantity: 1, item: '', unitPrice: '' })
+      },
+      { key: 'note', type: 'markdown', label: 'Note', purpose: 'Optional clerk’s note.' },
+      { key: 'tornEdge', type: 'toggle', label: 'Torn edge', purpose: 'Serrated paper edge effect.' },
+      ...paperFields()
+    ],
+    defaults: () => ({ heading: '', currency: '$', lines: [], note: '', tornEdge: true, paper: '#F4EFE5', ink: '#302923' }),
+    render(block, palette) {
+      const d = block.data;
+      const paper = normalizeColor(d.paper, '#F4EFE5'), ink = normalizeColor(d.ink, '#302923');
+      const symbol = String(d.currency ?? '$');
+      const { lines, totalCents } = receiptTotals(d);
+      const rows = lines.map(l =>
+        `<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px"><span>${l.quantity} × ${esc(l.item)}</span><span>${formatMoney(l.lineTotalCents, esc(symbol))}</span></div>`
+      ).join('');
+      const head = d.heading ? `<div style="text-align:center;font-weight:800">${esc(d.heading)}</div><hr style="border:0;border-top:1px dashed ${ink}88;margin:10px 0">` : '';
+      const note = d.note ? `<hr style="border:0;border-top:1px dashed ${ink}88;margin:10px 0">${renderMarkdownLite(d.note, 'margin:0 0 6px')}` : '';
+      return `<div style="box-sizing:border-box;max-width:420px;margin:14px auto;padding:20px;background:${paper};color:${ink};font:14px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;${d.tornEdge ? tornEdgeStyle : 'border-radius:4px;'}">${head}${rows}<hr style="border:0;border-top:1px dashed ${ink}88;margin:10px 0"><div style="display:flex;justify-content:space-between;font-weight:800"><span>TOTAL</span><span>${formatMoney(totalCents, esc(symbol))}</span></div>${note}</div>`;
+    }
+  });
+
+  const BLOCK_ORDER = ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt'];
+
+  // ─── Draft construction & operations ────────────────────────────────────
+  // Every edit — UI or future AI proposal — goes through applyOperation,
+  // which validates and returns a new draft. Invalid operations throw
+  // with field-level errors and leave the draft untouched.
+
+  function newBlock(type) {
+    const def = BLOCK_TYPES[type];
+    if (!def) throw new Error(`Unknown block type: ${type}`);
+    const data = def.defaults();
+    // Seed repeatable lists that declare itemDefaults via defaults already;
+    // ensure every list item carries a stable id.
+    for (const field of def.fields) {
+      if (field.type === 'list' && Array.isArray(data[field.key])) {
+        data[field.key] = data[field.key].map(item => ensureItemIds(field, item));
+      }
+    }
+    return { id: generateId(), type, data, overrides: {} };
+  }
+
+  function ensureItemIds(field, item) {
+    const out = { id: item.id || generateId(), ...clone(item) };
+    if (!out.id) out.id = generateId();
+    for (const sub of field.itemFields || []) {
+      if (sub.type === 'list' && Array.isArray(out[sub.key])) {
+        out[sub.key] = out[sub.key].map(child => ensureItemIds(sub, child));
+      }
+    }
+    return out;
+  }
+
+  function newItem(field) {
+    const item = field.itemDefaults ? field.itemDefaults() : {};
+    return ensureItemIds(field, item);
+  }
+
+  function emptyDraft() {
+    return { palette: { ...DEFAULT_PALETTE }, blocks: [] };
+  }
+
+  function validateFieldValue(field, value, path, errors) {
+    if (value === undefined || value === null || value === '') return;
+    if (field.type === 'url' && !isValidHttpUrl(value)) {
+      errors.push({ path, message: `${field.label} must be an http(s) URL.` });
+    }
+    if (field.type === 'color' && !isHexColor(value)) {
+      errors.push({ path, message: `${field.label} must be a hex color.` });
+    }
+    if (field.type === 'choice' && field.options && !field.options.includes(value)) {
+      errors.push({ path, message: `${field.label} must be one of: ${field.options.join(', ')}.` });
+    }
+    if (field.type === 'number' && !Number.isInteger(Number(value))) {
+      errors.push({ path, message: `${field.label} must be a whole number.` });
+    }
+    if (field.type === 'money' && parseMoneyToCents(value) === null) {
+      errors.push({ path, message: `${field.label} must be a number.` });
+    }
+  }
+
+  function validateBlock(block, pathPrefix = '') {
+    const errors = [];
+    const def = BLOCK_TYPES[block.type];
+    if (!def) return errors; // unknown blocks are preserved opaquely
+    const walk = (fields, data, prefix) => {
+      for (const field of fields) {
+        const value = data ? data[field.key] : undefined;
+        if (field.type === 'list') {
+          if (value !== undefined && !Array.isArray(value)) {
+            errors.push({ path: prefix + field.key, message: `${field.label} must be a list.` });
+            continue;
+          }
+          (value || []).forEach((item, i) => walk(field.itemFields || [], item, `${prefix}${field.key}[${i}].`));
+        } else {
+          validateFieldValue(field, value, prefix + field.key, errors);
+        }
+      }
+    };
+    walk(def.fields, block.data || {}, pathPrefix);
+    for (const token of PALETTE_TOKENS) {
+      const v = block.overrides && block.overrides[token];
+      if (v && !isHexColor(v)) errors.push({ path: pathPrefix + 'overrides.' + token, message: `Override ${token} must be a hex color.` });
+    }
+    // Foldout group rule: at most one default-open per group (checked at draft level).
+    // Chat rule: messages must reference an existing speaker.
+    if (block.type === 'chat_thread') {
+      const ids = new Set((block.data.speakers || []).map(s => s.id));
+      (block.data.messages || []).forEach((m, i) => {
+        if (m.speakerId && !ids.has(m.speakerId)) {
+          errors.push({ path: `${pathPrefix}messages[${i}].speakerId`, message: 'Message references a speaker who no longer exists.' });
+        }
+      });
+    }
+    return errors;
+  }
+
+  function validateDraft(draft) {
+    const errors = [];
+    for (const token of PALETTE_TOKENS) {
+      const v = draft.palette && draft.palette[token];
+      if (v && !isHexColor(v)) errors.push({ path: 'palette.' + token, message: `Palette ${token} must be a hex color.` });
+    }
+    (draft.blocks || []).forEach((block, i) => {
+      errors.push(...validateBlock(block, `blocks[${i}].`));
+    });
+    // One default-open foldout per exclusive group.
+    const openGroups = new Map();
+    for (const block of draft.blocks || []) {
+      if (block.type === 'foldout' && block.data.defaultOpen && String(block.data.group || '').trim()) {
+        const g = block.data.group.trim().toLowerCase();
+        if (openGroups.has(g)) {
+          errors.push({ path: 'blocks', message: `Group "${block.data.group}" has more than one default-open foldout.` });
+        }
+        openGroups.set(g, block.id);
+      }
+    }
+    return errors;
+  }
+
+  function regenerateIds(value) {
+    if (Array.isArray(value)) return value.map(regenerateIds);
+    if (value && typeof value === 'object') {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        out[k] = k === 'id' ? generateId() : regenerateIds(v);
+      }
+      return out;
+    }
+    return value;
+  }
+
+  /**
+   * Apply one edit operation to a draft. Returns a NEW draft.
+   * Ops: addBlock{type,index?} updateBlock{id,patch} moveBlock{id,toIndex}
+   *      duplicateBlock{id} deleteBlock{id} setPalette{palette}
+   *      setOverride{id,token,value|null} replaceDraft{draft}
+   */
+  function applyOperation(draft, op) {
+    const next = clone(draft);
+    next.blocks = next.blocks || [];
+    next.palette = { ...DEFAULT_PALETTE, ...(next.palette || {}) };
+    const findIdx = (id) => next.blocks.findIndex(b => b.id === id);
+
+    switch (op.kind) {
+      case 'addBlock': {
+        const block = newBlock(op.type);
+        const at = op.index === undefined ? next.blocks.length : Math.max(0, Math.min(op.index, next.blocks.length));
+        next.blocks.splice(at, 0, block);
+        break;
+      }
+      case 'updateBlock': {
+        const i = findIdx(op.id);
+        if (i < 0) throw new Error('Block not found.');
+        const block = next.blocks[i];
+        if (!BLOCK_TYPES[block.type]) throw new Error('Unknown blocks cannot be edited in this version.');
+        block.data = { ...block.data, ...clone(op.patch || {}) };
+        // Keep list item ids stable/present after any list replacement.
+        for (const field of BLOCK_TYPES[block.type].fields) {
+          if (field.type === 'list' && Array.isArray(block.data[field.key])) {
+            block.data[field.key] = block.data[field.key].map(item => ensureItemIds(field, item));
+          }
+        }
+        break;
+      }
+      case 'moveBlock': {
+        const i = findIdx(op.id);
+        if (i < 0) throw new Error('Block not found.');
+        const [block] = next.blocks.splice(i, 1);
+        const to = Math.max(0, Math.min(op.toIndex, next.blocks.length));
+        next.blocks.splice(to, 0, block);
+        break;
+      }
+      case 'duplicateBlock': {
+        const i = findIdx(op.id);
+        if (i < 0) throw new Error('Block not found.');
+        const copy = regenerateIds(clone(next.blocks[i]));
+        // Chat speaker references must follow the regenerated speaker ids.
+        if (copy.type === 'chat_thread') {
+          const orig = next.blocks[i].data.speakers || [];
+          const dup = copy.data.speakers || [];
+          const idMap = new Map(orig.map((s, si) => [s.id, dup[si] && dup[si].id]));
+          (copy.data.messages || []).forEach(m => { if (idMap.has(m.speakerId)) m.speakerId = idMap.get(m.speakerId); });
+        }
+        next.blocks.splice(i + 1, 0, copy);
+        break;
+      }
+      case 'deleteBlock': {
+        const i = findIdx(op.id);
+        if (i < 0) throw new Error('Block not found.');
+        next.blocks.splice(i, 1);
+        break;
+      }
+      case 'setPalette': {
+        next.palette = { ...next.palette, ...clone(op.palette || {}) };
+        break;
+      }
+      case 'setOverride': {
+        const i = findIdx(op.id);
+        if (i < 0) throw new Error('Block not found.');
+        next.blocks[i].overrides = next.blocks[i].overrides || {};
+        if (op.value === null || op.value === undefined || op.value === '') delete next.blocks[i].overrides[op.token];
+        else next.blocks[i].overrides[op.token] = op.value;
+        break;
+      }
+      case 'replaceDraft': {
+        const incoming = clone(op.draft || {});
+        next.palette = { ...DEFAULT_PALETTE, ...(incoming.palette || {}) };
+        next.blocks = Array.isArray(incoming.blocks) ? incoming.blocks : [];
+        break;
+      }
+      default:
+        throw new Error(`Unknown operation: ${op.kind}`);
+    }
+
+    const errors = validateDraft(next);
+    if (errors.length) {
+      const err = new Error(errors.map(e => e.message).join(' '));
+      err.validationErrors = errors;
+      throw err;
+    }
+    return next;
+  }
+
+  // ─── Rendering a whole bio ──────────────────────────────────────────────
+
+  function renderDraft(draft) {
+    const palette = { ...DEFAULT_PALETTE, ...(draft.palette || {}) };
+    const bg = normalizeColor(palette.background, DEFAULT_PALETTE.background);
+    const text = normalizeColor(palette.text, DEFAULT_PALETTE.text);
+    const inner = (draft.blocks || []).map(block => {
+      const def = BLOCK_TYPES[block.type];
+      if (!def) return ''; // unknown block: omitted from export, warned elsewhere
+      return def.render(block, resolvePalette(palette, block));
+    }).join('');
+    return `<div style="box-sizing:border-box;max-width:760px;margin:0 auto;padding:14px 16px;border-radius:14px;background:${bg};color:${text};font-family:system-ui,sans-serif">${inner}</div>`;
+  }
+
+  // Preview-only simulation of JanitorAI's ID rewrite: element IDs gain
+  // the user-content- prefix so popovertarget buttons resolve in preview.
+  // Never applied to the export.
+  function previewHtml(exportHtml) {
+    return String(exportHtml).replace(/id="(bb-exhibit-[^"]+)"/g, 'id="user-content-$1"');
+  }
+
+  // ─── Warnings (never blocking) ──────────────────────────────────────────
+
+  function collectWarnings(draft) {
+    const warnings = [];
+    const checkImage = (url, alt, decorative, where) => {
+      if (isValidHttpUrl(url) && !decorative && !String(alt || '').trim()) {
+        warnings.push({ kind: 'alt', message: `${where} has an image with no alt text and is not marked decorative.` });
+      }
+    };
+    for (const block of draft.blocks || []) {
+      const def = BLOCK_TYPES[block.type];
+      if (!def) {
+        warnings.push({ kind: 'unknown', message: `Unknown block (${block.type}) is preserved in the draft but omitted from the export.` });
+        continue;
+      }
+      const d = block.data || {};
+      if (block.type === 'text_panel' || block.type === 'image_exhibit') checkImage(d.imageUrl, d.imageAlt, d.imageDecorative, def.name);
+      if (block.type === 'gallery') (d.cards || []).forEach((c, i) => checkImage(c.imageUrl, c.imageAlt, c.imageDecorative, `Gallery card ${i + 1}`));
+      if (block.type === 'nested_selector') (d.items || []).forEach((it, i) => checkImage(it.imageUrl, it.imageAlt, it.imageDecorative, `Selector item ${i + 1}`));
+      if (block.type === 'chat_thread') (d.speakers || []).forEach(s => checkImage(s.avatarUrl, s.avatarAlt, s.avatarDecorative, `Speaker ${s.name || ''}`.trim()));
+    }
+    return warnings;
+  }
+
+  // ─── First-open plain-text import ───────────────────────────────────────
+  // One Text & Panel with the whole Bio text; light normalization only.
+
+  function draftFromPlainTextBio(content) {
+    const src = String(content ?? '').replace(/\r\n/g, '\n');
+    const lines = src.split('\n');
+    let heading = '';
+    const bodyLines = [];
+    let headingTaken = false;
+    for (const line of lines) {
+      const h = line.match(/^\s*(#{1,6})\s+(.*\S)\s*$/);
+      if (h && !headingTaken && bodyLines.every(l => l.trim() === '')) {
+        heading = h[2].trim();
+        headingTaken = true;
+        continue;
+      }
+      if (h) { bodyLines.push(`**${h[2].trim()}**`); continue; }
+      bodyLines.push(line);
+    }
+    const block = newBlock('text_panel');
+    block.data.heading = heading;
+    block.data.body = bodyLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return { palette: { ...DEFAULT_PALETTE }, blocks: [block] };
+  }
+
+  function looksLikeHtml(content) {
+    return /<\/?(div|p|span|details|summary|img|a|strong|em|hr|br|button|table|ul|ol|li|h[1-6])\b[^>]*>/i.test(String(content ?? ''));
+  }
+
+  const api = {
+    RECORD_VERSION,
+    DEFAULT_PALETTE,
+    PALETTE_PRESETS,
+    PALETTE_TOKENS,
+    BLOCK_TYPES,
+    BLOCK_ORDER,
+    registerBlock,
+    generateId,
+    esc,
+    clone,
+    hashString,
+    contentFingerprint,
+    isValidHttpUrl,
+    isHexColor,
+    normalizeColor,
+    contrastRatio,
+    renderMarkdownLite,
+    resolvePalette,
+    newBlock,
+    newItem,
+    emptyDraft,
+    validateBlock,
+    validateDraft,
+    applyOperation,
+    renderDraft,
+    previewHtml,
+    collectWarnings,
+    draftFromPlainTextBio,
+    looksLikeHtml,
+    receiptTotals,
+    parseMoneyToCents,
+    formatMoney
+  };
+
+  if (typeof window !== 'undefined') window.BioBuilderCore = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

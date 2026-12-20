@@ -1,7 +1,7 @@
 /**
  * db.js - IndexedDB wrapper for Anansi Forge.
  * 
- * Database: "anansi-forge" v11
+ * Database: "anansi-forge" v13
  * Stores:
  *   - "vault_components" (keyPath: "id")
  *   - "projects" (keyPath: "id")
@@ -10,7 +10,7 @@
 
 (() => {
   const DB_NAME = 'anansi-forge';
-  const DB_VERSION = 12;
+  const DB_VERSION = 13;
 
   // --- Overhaul go-live baseline (1.8) ---
   // Bradley sets OVERHAUL_GO_LIVE_ISO to the ISO timestamp of the moment
@@ -262,6 +262,13 @@
           erStore.createIndex('baseProjectId', 'baseProjectId', { unique: false });
         }
 
+        // 13. Bio Builder Records (v13) — editable draft state per project.
+        // Text only: blocks, URLs, alt text, hex colors. No image data.
+        if (!db.objectStoreNames.contains('bio_builder_records')) {
+          const bbStore = db.createObjectStore('bio_builder_records', { keyPath: 'projectId' });
+          bbStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+
         // 11. Universes & Genres Store
         if (!db.objectStoreNames.contains('universes')) {
           const uniStore = db.createObjectStore('universes', { keyPath: 'id' });
@@ -477,9 +484,58 @@
   async function deleteProject(id) {
     markVaultDirty();
     const db = dbInstance || await initDB();
-    const tx = db.transaction('projects', 'readwrite');
-    const store = tx.objectStore('projects');
-    return promisify(store.delete(id));
+    const storeNames = db.objectStoreNames.contains('bio_builder_records')
+      ? ['projects', 'bio_builder_records'] : ['projects'];
+    const tx = db.transaction(storeNames, 'readwrite');
+    tx.objectStore('projects').delete(id);
+    if (storeNames.includes('bio_builder_records')) tx.objectStore('bio_builder_records').delete(id);
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  // --- Bio Builder Records ---
+  // One record per project: { projectId, bioComponentId, recordVersion,
+  // palette, blocks, lastExport, lastCopied, replacedSnapshot,
+  // createdAt, updatedAt }. See js/bio_builder/bio_core.js.
+
+  async function getBioBuilderRecord(projectId) {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('bio_builder_records')) return null;
+    const tx = db.transaction('bio_builder_records', 'readonly');
+    return (await promisify(tx.objectStore('bio_builder_records').get(projectId))) || null;
+  }
+
+  async function getAllBioBuilderRecords() {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('bio_builder_records')) return [];
+    const tx = db.transaction('bio_builder_records', 'readonly');
+    return promisify(tx.objectStore('bio_builder_records').getAll());
+  }
+
+  async function saveBioBuilderRecord(record) {
+    if (!record || !record.projectId) throw new Error('Bio builder record needs a projectId.');
+    markVaultDirty();
+    const db = dbInstance || await initDB();
+    const existing = await getBioBuilderRecord(record.projectId);
+    const now = new Date().toISOString();
+    const toSave = {
+      ...record,
+      createdAt: record.createdAt || existing?.createdAt || now,
+      updatedAt: now
+    };
+    const tx = db.transaction('bio_builder_records', 'readwrite');
+    await promisify(tx.objectStore('bio_builder_records').put(toSave));
+    return toSave;
+  }
+
+  async function deleteBioBuilderRecord(projectId) {
+    markVaultDirty();
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('bio_builder_records')) return;
+    const tx = db.transaction('bio_builder_records', 'readwrite');
+    return promisify(tx.objectStore('bio_builder_records').delete(projectId));
   }
 
   // --- Ensemble Run Records (D3, Ensemble Hub rebuild) ---
@@ -1387,6 +1443,7 @@
     const projects = await getAllProjects();
     const personas = await getAllPersonas();
     const trackerRecords = await getAllTrackerRecords();
+    const bioBuilderRecords = await getAllBioBuilderRecords();
 
     let component_versions = [];
     let activity_log = [];
@@ -1431,6 +1488,7 @@
       projects,
       personas,
       trackerRecords,
+      bioBuilderRecords,
       component_versions,
       activity_log,
       covers,
@@ -1457,6 +1515,7 @@
     push('projects', 'Projects', await getAllProjects());
     push('personas', 'Personas', await getAllPersonas());
     push('trackerRecords', 'Tracker records', await getAllTrackerRecords());
+    push('bioBuilderRecords', 'Bio builder records', await getAllBioBuilderRecords());
     push('universes', 'Universes', await getAllUniverses());
     try {
       const db = dbInstance || await initDB();
@@ -1549,10 +1608,35 @@
       });
       imported += safeRecords.length;
     }
+    // Bio builder records: keyed by projectId, upserted. A pre-feature
+    // backup has no bioBuilderRecords section and must leave existing
+    // records untouched. Records whose project does not exist (in the
+    // bundle or already in the DB) are orphans: dropped and reported.
+    let droppedOrphanBioRecords = 0;
+    if (Array.isArray(bundle.bioBuilderRecords) && db.objectStoreNames.contains('bio_builder_records')) {
+      const knownProjectIds = new Set((await getAllProjects()).map(p => p.id));
+      const safe = [];
+      for (const rec of bundle.bioBuilderRecords) {
+        if (!rec || typeof rec !== 'object' || typeof rec.projectId !== 'string' || !rec.projectId) { skipped++; continue; }
+        if (!knownProjectIds.has(rec.projectId)) { droppedOrphanBioRecords++; continue; }
+        safe.push(rec);
+      }
+      if (safe.length) {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('bio_builder_records', 'readwrite');
+          const store = tx.objectStore('bio_builder_records');
+          safe.forEach(rec => store.put(rec));
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+        imported += safe.length;
+      }
+    }
+
     markVaultDirty();
     // NOTE: no atomic rollback across stores — a failure part-way leaves
     // earlier stores imported. Deliberately out of scope for this fix.
-    return { imported, skipped, skippedSections };
+    return { imported, skipped, skippedSections, droppedOrphanBioRecords };
   }
 
 
@@ -1605,6 +1689,10 @@
     getProject,
     saveProject,
     deleteProject,
+    getBioBuilderRecord,
+    getAllBioBuilderRecords,
+    saveBioBuilderRecord,
+    deleteBioBuilderRecord,
     saveEnsembleRun,
     getAllEnsembleRuns,
     getEnsembleRun,

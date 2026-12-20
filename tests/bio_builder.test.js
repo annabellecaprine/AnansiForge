@@ -1,0 +1,220 @@
+/**
+ * Bio Builder core tests. Run: node tests/bio_builder.test.js
+ * Golden fixtures in tests/fixtures/ pin renderer output; regenerate
+ * deliberately with UPDATE_GOLDEN=1 after an intended renderer change.
+ */
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const Core = require('../js/bio_builder/bio_core.js');
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log('ok -', name);
+}
+
+function sampleDraft() {
+  const draft = {
+    palette: { ...Core.DEFAULT_PALETTE },
+    blocks: [
+      { id: 'block-panel', type: 'text_panel', overrides: {}, data: {
+        eyebrow: 'WATCHTOWER // CASE FILE', heading: 'Platinum Trace',
+        body: '**Warning:** the signal is *live*.\n\nSecond paragraph with [a link](https://example.com).',
+        callout: true, imageUrl: 'https://example.com/cover.webp', imageAlt: 'Cover art',
+        imageDecorative: false, imagePosition: 'top' } },
+      { id: 'block-fold-a', type: 'foldout', overrides: {}, data: {
+        label: '01 / Briefing', body: 'Briefing body.', defaultOpen: true, group: 'Channels' } },
+      { id: 'block-fold-b', type: 'foldout', overrides: {}, data: {
+        label: '02 / Notes', body: 'Notes body.', defaultOpen: false, group: 'Channels' } },
+      { id: 'block-fold-c', type: 'foldout', overrides: {}, data: {
+        label: 'Credits', body: 'Credit body.', defaultOpen: false, group: '' } },
+      { id: 'block-gallery', type: 'gallery', overrides: {}, data: {
+        heading: 'Exhibits', layout: 'swipe', aspect: 'landscape', cropPosition: 'center',
+        cards: [
+          { id: 'card-1', imageUrl: 'https://example.com/a.webp', imageAlt: 'Scene A', imageDecorative: false, label: 'EXHIBIT A', title: 'Arrival', caption: 'First scene' },
+          { id: 'card-2', imageUrl: '', imageAlt: '', imageDecorative: false, label: 'EXHIBIT B', title: 'Text card', caption: '' }
+        ] } },
+      { id: 'block-selector', type: 'nested_selector', overrides: {}, data: {
+        eyebrow: '', heading: 'LUNA // CONFIGURATION SELECTOR',
+        items: [
+          { id: 'form-1', name: 'Autonomous', subtitle: 'The Companion', imageUrl: 'https://example.com/luna.webp', imageAlt: 'Robotic wolf', imageDecorative: false, intro: '',
+            readouts: [
+              { id: 'r-1', label: 'Sensors', body: 'Independent observation and conversation.' },
+              { id: 'r-2', label: 'Weapons', body: 'None deployed.' }
+            ] },
+          { id: 'form-2', name: 'Lupine', subtitle: 'The Hunter', imageUrl: '', imageAlt: '', imageDecorative: false, intro: '',
+            readouts: [{ id: 'r-3', label: 'Sensors', body: 'Tracking suite.' }] }
+        ] } },
+      { id: 'block-chat', type: 'chat_thread', overrides: {}, data: {
+        channel: '#field-team', subtitle: 'Fictional thread',
+        speakers: [
+          { id: 'sp-1', name: 'Oracle', accent: '#35C4E8', avatarUrl: '', avatarAlt: '', avatarDecorative: true },
+          { id: 'sp-2', name: 'Nightwing', accent: '#C9A227', avatarUrl: '', avatarAlt: '', avatarDecorative: true }
+        ],
+        messages: [
+          { id: 'm-1', speakerId: 'sp-1', text: 'The second camera came back online.' },
+          { id: 'm-2', speakerId: 'sp-2', text: 'Then why is it still showing yesterday?' }
+        ] } },
+      { id: 'block-intake', type: 'intake_slip', overrides: {}, data: {
+        heading: 'EVIDENCE INTAKE',
+        rows: [{ id: 'row-1', label: 'EXHIBIT', value: 'PT-01' }, { id: 'row-2', label: 'STATUS', value: 'UNVERIFIED' }],
+        note: 'Original record retained.', tornEdge: true, paper: '#F4EFE5', ink: '#302923' } },
+      { id: 'block-exhibit', type: 'image_exhibit', overrides: {}, data: {
+        imageUrl: 'https://example.com/summons.webp', imageAlt: 'Quiet Council summons',
+        imageDecorative: false, caption: 'The summons.', enlarge: true, originalLabel: 'View original' } },
+      { id: 'block-receipt', type: 'receipt', overrides: {}, data: {
+        heading: 'BAR TAB', currency: '$',
+        lines: [
+          { id: 'l-1', quantity: 2, item: 'Whiskey', unitPrice: '14.50' },
+          { id: 'l-2', quantity: 1, item: 'Comped round', unitPrice: '-10' },
+          { id: 'l-3', quantity: 3, item: 'Soda', unitPrice: '0.1' }
+        ],
+        note: 'Pay up.', tornEdge: true, paper: '#F4EFE5', ink: '#302923' } }
+    ]
+  };
+  return draft;
+}
+
+test('registry contains the locked v1 menu in order', () => {
+  assert.deepStrictEqual(Core.BLOCK_ORDER,
+    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt']);
+  for (const type of Core.BLOCK_ORDER) {
+    const def = Core.BLOCK_TYPES[type];
+    assert.ok(def.name && def.description && def.fields.length && def.defaults && def.render, type);
+  }
+});
+
+test('golden render of a full sample bio', () => {
+  const html = Core.renderDraft(sampleDraft());
+  const fixture = path.join(__dirname, 'fixtures', 'sample-bio.html');
+  if (process.env.UPDATE_GOLDEN === '1') fs.writeFileSync(fixture, html + '\n');
+  assert.strictEqual(html + '\n', fs.readFileSync(fixture, 'utf8'));
+});
+
+test('render is deterministic and compact', () => {
+  const a = Core.renderDraft(sampleDraft());
+  const b = Core.renderDraft(sampleDraft());
+  assert.strictEqual(a, b);
+  assert.ok(!a.includes('\n'), 'no stray newlines');
+  assert.ok(!/<script|<style|class=/.test(a), 'inline styles only');
+});
+
+test('markdown-lite escapes raw HTML and rejects bad links', () => {
+  const html = Core.renderMarkdownLite('<div>**bold**</div> [x](javascript:alert(1)) [ok](https://example.com)');
+  assert.ok(html.includes('&lt;div&gt;<strong>bold</strong>'));
+  assert.ok(!html.includes('href="javascript:'));
+  assert.ok(html.includes('href="https://example.com"'));
+});
+
+test('validation rejects javascript URLs and bad colors', () => {
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'text_panel' });
+  const id = draft.blocks[0].id;
+  assert.throws(() => Core.applyOperation(draft,
+    { kind: 'updateBlock', id, patch: { imageUrl: 'javascript:alert(1)' } }), /http\(s\) URL/);
+  assert.throws(() => Core.applyOperation(draft,
+    { kind: 'setPalette', palette: { accent: 'red' } }), /hex color/);
+});
+
+test('foldout group: one default-open enforced, shared name exported', () => {
+  const html = Core.renderDraft(sampleDraft());
+  const names = [...html.matchAll(/<details name="(bb-g-[^"]+)"/g)].map(m => m[1]);
+  assert.strictEqual(names.length, 2);
+  assert.strictEqual(names[0], names[1]);
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'foldout' });
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'foldout' });
+  draft = Core.applyOperation(draft, { kind: 'updateBlock', id: draft.blocks[0].id, patch: { group: 'G', defaultOpen: true } });
+  assert.throws(() => Core.applyOperation(draft,
+    { kind: 'updateBlock', id: draft.blocks[1].id, patch: { group: 'g', defaultOpen: true } }),
+    /more than one default-open/);
+});
+
+test('nested selector inner groups are per outer item', () => {
+  const html = Core.renderDraft(sampleDraft());
+  const inner = [...html.matchAll(/<details name="(bb-sel-[^"]+)" open/g)].map(m => m[1]);
+  // outer group + two inner groups (first readout of each form)
+  assert.strictEqual(new Set(inner).size, 3);
+  assert.ok(html.includes('01 / Autonomous · The Companion'));
+  assert.ok(html.includes('02 / Lupine · The Hunter'));
+});
+
+test('image exhibit targets the JanitorAI-prefixed ID; preview simulates it', () => {
+  const html = Core.renderDraft(sampleDraft());
+  const id = html.match(/<div id="(bb-exhibit-[^"]+)" popover="auto"/)[1];
+  assert.ok(html.includes(`popovertarget="user-content-${id}"`));
+  assert.ok(!html.includes('user-content-user-content'));
+  const preview = Core.previewHtml(html);
+  assert.ok(preview.includes(`id="user-content-${id}"`));
+});
+
+test('receipt arithmetic in integer cents with negative comp line', () => {
+  const { lines, totalCents } = Core.receiptTotals(sampleDraft().blocks.at(-1).data);
+  assert.strictEqual(lines[0].lineTotalCents, 2900);
+  assert.strictEqual(lines[1].lineTotalCents, -1000);
+  assert.strictEqual(lines[2].lineTotalCents, 30);
+  assert.strictEqual(totalCents, 1930);
+  assert.strictEqual(Core.formatMoney(totalCents, '$'), '$19.30');
+});
+
+test('duplicate regenerates ids and remaps chat speakers', () => {
+  let draft = { palette: { ...Core.DEFAULT_PALETTE }, blocks: [sampleDraft().blocks.find(b => b.type === 'chat_thread')] };
+  draft = Core.applyOperation(draft, { kind: 'duplicateBlock', id: 'block-chat' });
+  const [orig, copy] = draft.blocks;
+  assert.notStrictEqual(orig.id, copy.id);
+  assert.notStrictEqual(orig.data.speakers[0].id, copy.data.speakers[0].id);
+  assert.strictEqual(copy.data.messages[0].speakerId, copy.data.speakers[0].id);
+  assert.deepStrictEqual(Core.validateDraft(draft), []);
+});
+
+test('unknown blocks are preserved and warned, not rendered', () => {
+  const draft = { palette: { ...Core.DEFAULT_PALETTE }, blocks: [
+    { id: 'x1', type: 'future_block', data: { anything: true }, overrides: {} },
+    { id: 'x2', type: 'text_panel', data: { ...Core.BLOCK_TYPES.text_panel.defaults(), heading: 'Hi', futureField: 'kept' }, overrides: {} }
+  ] };
+  const html = Core.renderDraft(draft);
+  assert.ok(html.includes('Hi'));
+  const warnings = Core.collectWarnings(draft);
+  assert.ok(warnings.some(w => w.kind === 'unknown'));
+  const next = Core.applyOperation(draft, { kind: 'setPalette', palette: { accent: '#FF0000' } });
+  assert.strictEqual(next.blocks[0].data.anything, true);
+  assert.strictEqual(next.blocks[1].data.futureField, 'kept');
+});
+
+test('alt warnings fire only without alt and without decorative mark', () => {
+  const draft = sampleDraft();
+  assert.strictEqual(Core.collectWarnings(draft).filter(w => w.kind === 'alt').length, 0);
+  draft.blocks[0].data.imageAlt = '';
+  assert.strictEqual(Core.collectWarnings(draft).filter(w => w.kind === 'alt').length, 1);
+  draft.blocks[0].data.imageDecorative = true;
+  assert.strictEqual(Core.collectWarnings(draft).filter(w => w.kind === 'alt').length, 0);
+});
+
+test('plain-text Bio import: one panel, heading lifted, sections bolded', () => {
+  const draft = Core.draftFromPlainTextBio('# Luna\n\n*Tagline*\n\n**Hook** paragraph.\n\n## The Premise\nBody text.\n\n---\n\nClosing.');
+  assert.strictEqual(draft.blocks.length, 1);
+  assert.strictEqual(draft.blocks[0].data.heading, 'Luna');
+  assert.ok(draft.blocks[0].data.body.includes('**The Premise**'));
+  assert.ok(draft.blocks[0].data.body.includes('---'));
+  assert.ok(!Core.looksLikeHtml('# Luna\n\nplain **text**'));
+  assert.ok(Core.looksLikeHtml('<div>styled</div>'));
+});
+
+test('palette overrides resolve over shared tokens', () => {
+  const draft = sampleDraft();
+  draft.blocks[0].overrides = { panel: '#123456' };
+  const resolved = Core.resolvePalette(draft.palette, draft.blocks[0]);
+  assert.strictEqual(resolved.panel, '#123456');
+  assert.strictEqual(resolved.accent, Core.DEFAULT_PALETTE.accent);
+  assert.ok(Core.renderDraft(draft).includes('#123456'));
+});
+
+test('contrast ratio sanity', () => {
+  assert.strictEqual(Core.contrastRatio('#000000', '#FFFFFF'), 21);
+  assert.ok(Core.contrastRatio(Core.DEFAULT_PALETTE.text, Core.DEFAULT_PALETTE.panel) > 7);
+});
+
+console.log(`\n${passed} tests passed.`);

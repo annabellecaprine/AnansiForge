@@ -32,107 +32,6 @@
     }
   }
 
-  // ─── Import Tool Handlers ─────────────────────────────────────────────────────
-
-  let importData = null;
-
-  async function handleImportFile(file) {
-    const S = getS();
-    if (!S) return;
-
-    try {
-      const text = await file.text();
-      const data = JSON.parse(text);
-      importData = data;
-
-      const chars = data.characters || [];
-      const scenarios = data.scenarios || [];
-      const stories = data.stories || [];
-
-      const allComps = S.state.allComponents;
-      const compByName = {};
-      allComps.forEach(c => { compByName[c.name.toLowerCase()] = c; });
-
-      let matched = 0, stubs = 0;
-      chars.forEach(row => { compByName[row.name?.toLowerCase()] ? matched++ : stubs++; });
-      scenarios.forEach(row => { compByName[row.name?.toLowerCase()] ? matched++ : stubs++; });
-
-      const preview = document.getElementById('mc-import-preview');
-      const confirmBtn = document.getElementById('mc-import-confirm');
-      preview.style.display = 'block';
-      preview.innerHTML = `<div class="mc-import-summary">
-        <div class="mc-import-stat"><strong>${chars.length + scenarios.length + stories.length}</strong> total rows found</div>
-        <div class="mc-import-stat mc-import-stat--match"><strong>${matched}</strong> matched to existing vault items → will update tracking data</div>
-        <div class="mc-import-stat mc-import-stat--stub"><strong>${stubs}</strong> unmatched → will become Concept Stubs</div>
-      </div>`;
-      confirmBtn.style.display = 'block';
-      confirmBtn.textContent = `✓ Import ${chars.length + scenarios.length + stories.length} Records`;
-    } catch (e) {
-      if (typeof showToast === 'function') showToast('Failed to parse JSON file: ' + e.message, 'error');
-    }
-  }
-
-  async function executeImport() {
-    const S = getS();
-    if (!importData || !S) return;
-
-    const allComps = S.state.allComponents;
-    const compByName = {};
-    allComps.forEach(c => { compByName[c.name.toLowerCase()] = c; });
-
-    const mapPipeline = (row, category) => {
-      if (category === 'character' || category === 'scenario' || category === 'organization') {
-        return {
-          generated: !!row.generated, goldenTemplate: !!row.goldenTemplate,
-          test1: !!row.test1, trimmed: !!row.trimmed, test2: !!row.test2,
-          complete: !!row.complete, published: !!row.published
-        };
-      }
-      return window.ForgeDB.defaultTrackerPipeline(category);
-    };
-
-    let updated = 0, created = 0;
-
-    const processRows = async (rows, category) => {
-      for (const row of rows) {
-        if (!row.name) continue;
-        const existing = compByName[row.name.toLowerCase()];
-        if (existing) {
-          await window.ForgeDB.updateVaultTracker(existing.id, {
-            universe: row.universe || existing.tracker?.universe || '',
-            project: row.project || existing.tracker?.project || '',
-            priority: row.priority || existing.tracker?.priority || null,
-            pipeline: mapPipeline(row, category)
-          });
-          updated++;
-        } else {
-          await window.ForgeDB.saveTrackerRecord({
-            assetType: 'concept_stub',
-            name: row.name,
-            universe: row.universe || '',
-            project: row.project || '',
-            priority: row.priority || null,
-            intendedCategory: category,
-            pipeline: window.ForgeDB.defaultTrackerPipeline(category),
-            tags: []
-          });
-          created++;
-        }
-      }
-    };
-
-    await processRows(importData.characters || [], 'character');
-    await processRows(importData.scenarios || [], 'scenario');
-    await processRows(importData.stories || [], 'story');
-
-    await loadAll();
-    renderCurrentTab();
-    if (typeof showToast === 'function') showToast(`Import complete: ${updated} vault items updated, ${created} concept stubs created.`, 'success');
-    importData = null;
-    document.getElementById('mc-import-preview').style.display = 'none';
-    document.getElementById('mc-import-confirm').style.display = 'none';
-  }
-
   // ─── Event Delegation ─────────────────────────────────────────────────────────
 
   let lastClickedCheck = null;
@@ -553,6 +452,16 @@
           await M?.submitMetricSnapshot(botId);
           await renderCurrentTab();
         }
+        return;
+      }
+
+      // Bios tab → Bio Builder entry point
+      const bbBtn = t.closest('.mc-open-bio-builder');
+      if (bbBtn) {
+        const bioId = bbBtn.dataset.id;
+        const owner = state.allProjects.find(pr => (pr.componentIds || []).includes(bioId));
+        if (owner) await openBioBuilder(owner.id);
+        else if (typeof showToast === 'function') showToast('That Bio is not staged in a project yet — pick or make a bot in the Bio Builder.', 'info');
         return;
       }
 
@@ -1190,18 +1099,6 @@
       if (t.id === 'mc-cal-prev') { state.calendarWeekOffset--; await renderCurrentTab(); return; }
       if (t.id === 'mc-cal-next') { state.calendarWeekOffset++; await renderCurrentTab(); return; }
 
-      // Import browse
-      if (t.id === 'mc-import-browse') {
-        document.getElementById('mc-import-file-input')?.click();
-        return;
-      }
-      if (t.id === 'mc-import-confirm') { await executeImport(); return; }
-
-      // Import dropzone click
-      if (t.closest('#mc-import-dropzone') && !t.id) {
-        document.getElementById('mc-import-file-input')?.click();
-        return;
-      }
     });
 
     // Filter inputs + live derived field
@@ -1628,23 +1525,19 @@
         return;
       }
 
-      if (t.id === 'mc-import-file-input' && t.files[0]) {
-        await handleImportFile(t.files[0]);
-        return;
-      }
     });
+  }
 
-    const dzEl = () => container.querySelector('#mc-import-dropzone');
-    container.addEventListener('dragover', (e) => { if (dzEl() && dzEl().contains(e.target)) { e.preventDefault(); dzEl().classList.add('drag-over'); } });
-    container.addEventListener('dragleave', () => { dzEl()?.classList.remove('drag-over'); });
-    container.addEventListener('drop', async (e) => {
-      const dz = dzEl();
-      if (!dz || !dz.contains(e.target)) return;
-      e.preventDefault();
-      dz.classList.remove('drag-over');
-      const file = e.dataTransfer.files[0];
-      if (file && file.name.endsWith('.json')) await handleImportFile(file);
-    });
+  // ─── Bio Builder ────────────────────────────────────────────────────────────
+
+  let pendingBioBuilderProjectId = null;
+
+  async function openBioBuilder(projectId) {
+    pendingBioBuilderProjectId = projectId || null;
+    const S = getS();
+    if (S) S.state.activeSubTab = 'bio-builder';
+    if (!document.getElementById('mc-content')) await init();
+    else await renderCurrentTab();
   }
 
   // ─── Main Render ──────────────────────────────────────────────────────────────
@@ -1674,6 +1567,18 @@
     const tab = S ? S.state.activeSubTab : 'overview';
     let html = '';
 
+    // Bio Builder is a stateful editor: mount once, unmount on leaving,
+    // and never let a generic re-render wipe an editing session.
+    if (tab !== 'bio-builder' && window.BioBuilderTab?.isMounted()) {
+      await window.BioBuilderTab.unmount();
+    }
+    if (tab === 'bio-builder' && window.BioBuilderTab?.isMounted() && !pendingBioBuilderProjectId) {
+      view.querySelectorAll('.mc-subtab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.subtab === tab);
+      });
+      return;
+    }
+
     try {
       if (tab === 'overview' && Tabs?.renderOverview) {
         html = await Tabs.renderOverview();
@@ -1687,8 +1592,8 @@
         html = Tabs.renderLaunchPad();
       } else if (tab === 'metrics' && Tabs?.renderMetrics) {
         html = Tabs.renderMetrics();
-      } else if (tab === 'import' && Tabs?.renderImportTab) {
-        html = Tabs.renderImportTab();
+      } else if (tab === 'bio-builder') {
+        html = '<div id="bb-root"></div>';
       }
     } catch (err) {
       console.error('Error rendering Mission Control tab:', err);
@@ -1711,6 +1616,14 @@
     const tableScrollLeft = oldTableWrap ? oldTableWrap.scrollLeft : 0;
 
     contentEl.innerHTML = html;
+
+    if (tab === 'bio-builder' && window.BioBuilderTab) {
+      const bbRoot = document.getElementById('bb-root');
+      const projectId = pendingBioBuilderProjectId;
+      pendingBioBuilderProjectId = null;
+      if (window.BioBuilderTab.isMounted()) await window.BioBuilderTab.unmount();
+      if (bbRoot) await window.BioBuilderTab.mount(bbRoot, { projectId });
+    }
 
     // Once-daily metrics auto-pull, guarded internally (24h + once per session)
     if (tab === 'metrics' && window.MissionControlModals?.maybeDailyMetricsPull) {
@@ -1870,7 +1783,8 @@
     openQuickMetricsModal: (id) => getModals()?.openQuickMetricsModal(id),
     submitMetricSnapshot: (id) => getModals()?.submitMetricSnapshot(id),
     spawnReleaseFromStory: (id) => getModals()?.spawnReleaseFromStory(id),
-    exportCompleteBackup
+    exportCompleteBackup,
+    openBioBuilder
   };
 
 })();
