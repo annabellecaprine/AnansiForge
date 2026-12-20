@@ -544,6 +544,191 @@
     }
   });
 
+  const eyebrowHtml = (text, p) => text ? `<div style="${eyebrowStyle(p)}">${esc(text)}</div>` : '';
+  const headingHtml = (text, p) => text ? `<div style="${headingStyle(p)}">${esc(text)}</div>` : '';
+
+  registerBlock({
+    type: 'stat_meters', name: 'Stat Meters', thumbnail: '📊',
+    description: 'Labeled stat bars with numeric readouts — Marvel Power Grid energy. Use for powers, threat levels, condition, reputation.',
+    fields: [
+      { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Block title, e.g. POWER GRID.' },
+      { key: 'max', type: 'number', label: 'Scale max', purpose: 'Top of scale, e.g. 7 for Marvel grid or 100.' },
+      { key: 'imageUrl', type: 'url', label: 'Subject image URL / placeholder', purpose: 'Who these stats belong to.' },
+      { key: 'imageAlt', type: 'text', label: 'Subject image alt text', purpose: 'Describe the subject.' },
+      { key: 'imagePosition', type: 'choice', label: 'Image position', purpose: 'Left column or banner on top.', options: ['left', 'top', 'none'] },
+      { key: 'stats', type: 'list', label: 'Stats', purpose: 'One bar per stat.',
+        itemFields: [
+          { key: 'label', type: 'text', label: 'Label', purpose: 'Stat name.' },
+          { key: 'value', type: 'number', label: 'Value', purpose: 'Whole number on the scale.' },
+          { key: 'color', type: 'color', label: 'Bar color (optional)', purpose: 'Per-stat accent.' },
+          { key: 'note', type: 'text', label: 'Note (optional)', purpose: 'Short qualifier.' }
+        ],
+        itemDefaults: () => ({ label: '', value: 0, color: '', note: '' }) }
+    ],
+    defaults: () => ({ eyebrow: '', heading: '', max: 7, imageUrl: '', imageAlt: '', imagePosition: 'left', stats: [] }),
+    render(block, palette) {
+      const d = block.data;
+      const max = Math.max(1, Number(d.max) || 7);
+      const rows = (d.stats || []).filter(s => String(s.label || '').trim()).map(s => {
+        const v = Math.max(0, Math.min(max, Number(s.value) || 0));
+        const pct = Math.round((v / max) * 100);
+        const color = isHexColor(s.color) ? normalizeColor(s.color) : palette.accent;
+        return `<div style="margin:0 0 10px"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px"><span style="font-weight:700">${esc(s.label)}${s.note ? ` <span style="opacity:.75;font-weight:400">· ${esc(s.note)}</span>` : ''}</span><span style="font-family:monospace;font-weight:800">${v}/${max}</span></div><div style="height:10px;border-radius:5px;background:${palette.background};border:1px solid ${color}66;overflow:hidden"><div style="height:100%;width:${pct}%;background:${color};border-radius:5px"></div></div></div>`;
+      }).join('');
+      const head = `${eyebrowHtml(d.eyebrow, palette)}${headingHtml(d.heading, palette)}`;
+      const hasImg = d.imagePosition !== 'none' && imageSrc(d.imageUrl, d.imagePosition === 'top' ? 'banner' : 'portrait');
+      if (hasImg && d.imagePosition === 'top') {
+        const img = imageHtml(d.imageUrl, d.imageAlt, false, imgStyle + ';margin:0 0 12px', 'banner');
+        return `<div style="${panelStyle(palette)}">${img}${head}${rows}</div>`;
+      }
+      if (hasImg) {
+        const img = imageHtml(d.imageUrl, d.imageAlt, false, 'display:block;width:100%;height:auto;border-radius:8px', 'portrait');
+        return `<div style="${panelStyle(palette)}"><div style="display:flex;gap:16px;flex-wrap:wrap"><div style="flex:0 1 180px;min-width:140px">${img}</div><div style="flex:1 1 260px;min-width:0">${head}${rows}</div></div></div>`;
+      }
+      return `<div style="${panelStyle(palette)}">${head}${rows}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'alert_banner', name: 'Alert Banner', thumbnail: '⚠️',
+    description: 'Thin loud strip for warnings, transmissions, clearance notices. One line, impossible to miss.',
+    fields: [
+      { key: 'tone', type: 'choice', label: 'Tone', purpose: 'Severity styling.', options: ['warning', 'transmission', 'classified', 'notice'] },
+      { key: 'text', type: 'text', label: 'Text', purpose: 'The alert line.' },
+      { key: 'scroll', type: 'toggle', label: 'Scrolling text', purpose: 'Marquee scroll — verified working on JanitorAI 2026-12-20.' }
+    ],
+    defaults: () => ({ tone: 'warning', text: '', scroll: false }),
+    render(block, palette) {
+      const d = block.data;
+      const tones = { warning: '#E8A33D', transmission: palette.accent, classified: '#C0392B', notice: palette.accent };
+      const color = tones[d.tone] || palette.accent;
+      const icons = { warning: '⚠', transmission: '◉', classified: '⬢', notice: '◆' };
+      const icon = `<span style="margin-right:8px">${icons[d.tone] || '◆'}</span>`;
+      const line = d.scroll ? `<marquee behavior="scroll" direction="left">${icon}${esc(d.text)}</marquee>` : `${icon}${esc(d.text)}`;
+      return `<div style="box-sizing:border-box;margin:12px 0;padding:10px 14px;border:1px solid ${color};border-left:6px solid ${color};border-radius:6px;background:${palette.panel};color:${palette.text};font:700 12px monospace;letter-spacing:.14em;text-transform:uppercase;overflow-wrap:anywhere">${line}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'letter', name: 'Letter / Telegram', thumbnail: '✉️',
+    description: 'In-world correspondence on paper: a letter with salutation and signature, or a telegram in monospace caps.',
+    fields: [
+      { key: 'style', type: 'choice', label: 'Style', purpose: 'Letter or telegram.', options: ['letter', 'telegram'] },
+      { key: 'heading', type: 'text', label: 'Heading (optional)', purpose: 'E.g. WESTERN UNION or a date line.' },
+      { key: 'salutation', type: 'text', label: 'Salutation', purpose: 'Dear …' },
+      { key: 'body', type: 'markdown', label: 'Body', purpose: 'Letter text.' },
+      { key: 'signature', type: 'text', label: 'Signature', purpose: 'Sign-off name.' },
+      ...paperFields()
+    ],
+    defaults: () => ({ style: 'letter', heading: '', salutation: '', body: '', signature: '', paper: '#F5ECD0', ink: '#2C1E10' }),
+    render(block, palette) {
+      const d = block.data;
+      const paper = normalizeColor(d.paper, '#F5ECD0'), ink = normalizeColor(d.ink, '#2C1E10');
+      const tele = d.style === 'telegram';
+      const head = d.heading ? `<div style="text-align:center;font-weight:800;letter-spacing:.18em">${esc(d.heading)}</div><hr style="border:0;border-top:1px dashed ${ink}88;margin:10px 0">` : '';
+      const sal = d.salutation ? `<p style="margin:0 0 10px">${esc(d.salutation)}</p>` : '';
+      const sig = d.signature ? `<p style="margin:12px 0 0;text-align:right;font-style:italic">${esc(d.signature)}</p>` : '';
+      const bodyText = tele ? String(d.body || '').toUpperCase() : d.body;
+      return `<div style="box-sizing:border-box;max-width:560px;margin:14px auto;padding:22px;background:${paper};color:${ink};font:${tele ? '14px/1.6 ui-monospace,monospace;letter-spacing:.06em' : '15px/1.65 Georgia,serif'};overflow-wrap:anywhere;border-radius:4px;box-shadow:0 2px 10px rgba(0,0,0,.35)">${head}${sal}${renderMarkdownLite(bodyText, 'margin:0 0 10px')}${sig}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'pull_quote', name: 'Pull Quote', thumbnail: '❝',
+    description: 'One oversized line of voice with attribution. A character-defining quote, a motto, a threat.',
+    fields: [
+      { key: 'quote', type: 'markdown', label: 'Quote', purpose: 'The line itself.' },
+      { key: 'attribution', type: 'text', label: 'Attribution', purpose: 'Who said it.' }
+    ],
+    defaults: () => ({ quote: '', attribution: '' }),
+    render(block, palette) {
+      const d = block.data;
+      const attr = d.attribution ? `<div style="margin-top:10px;font:700 11px monospace;letter-spacing:.2em;text-transform:uppercase;opacity:.85">— ${esc(d.attribution)}</div>` : '';
+      return `<div style="box-sizing:border-box;margin:12px 0;padding:18px 22px;border-left:4px solid ${palette.accent};background:${palette.panel};color:${palette.text};border-radius:0 12px 12px 0;overflow-wrap:anywhere"><div style="font-size:1.45rem;font-weight:800;line-height:1.3">${renderMarkdownLite(d.quote, 'margin:0')}</div>${attr}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'tracklist', name: 'Tracklist', thumbnail: '🎵',
+    description: 'Spotify-esque album/track listing: cover slot, numbered rows, durations, one track playing. Bands, mood playlists, setlists.',
+    fields: [
+      { key: 'title', type: 'text', label: 'Album / playlist title', purpose: 'Header title.' },
+      { key: 'artist', type: 'text', label: 'Artist', purpose: 'Header subtitle.' },
+      { key: 'coverUrl', type: 'url', label: 'Cover image URL / placeholder', purpose: 'Album art slot.' },
+      { key: 'coverAlt', type: 'text', label: 'Cover alt text', purpose: 'Describe the art.' },
+      { key: 'tracks', type: 'list', label: 'Tracks', purpose: 'One row per track.',
+        itemFields: [
+          { key: 'title', type: 'text', label: 'Title', purpose: 'Track name.' },
+          { key: 'artist', type: 'text', label: 'Artist (optional)', purpose: 'Per-track artist.' },
+          { key: 'duration', type: 'text', label: 'Duration', purpose: 'E.g. 3:42.' },
+          { key: 'playing', type: 'toggle', label: 'Now playing', purpose: 'Highlight with equalizer bars.' }
+        ],
+        itemDefaults: () => ({ title: '', artist: '', duration: '', playing: false }) }
+    ],
+    defaults: () => ({ title: '', artist: '', coverUrl: '', coverAlt: '', tracks: [] }),
+    render(block, palette) {
+      const d = block.data;
+      const cover = imageSrc(d.coverUrl, 'square')
+        ? imageHtml(imageSrc(d.coverUrl, 'square'), d.coverAlt, false, 'display:block;width:96px;height:96px;object-fit:cover;border-radius:8px', 'square')
+        : '';
+      const header = `<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">${cover}<div style="min-width:0"><div style="font-size:1.25rem;font-weight:800;line-height:1.2">${esc(d.title)}</div><div style="opacity:.8">${esc(d.artist)}</div></div></div>`;
+      const rows = (d.tracks || []).filter(t => String(t.title || '').trim()).map((t, i) => {
+        const eq = t.playing
+          ? `<span style="display:inline-flex;gap:2px;align-items:flex-end;height:12px"><span style="width:3px;height:8px;background:${palette.accent}"></span><span style="width:3px;height:12px;background:${palette.accent}"></span><span style="width:3px;height:6px;background:${palette.accent}"></span></span>`
+          : `<span style="font-family:monospace;opacity:.7">${i + 1}</span>`;
+        return `<div style="display:flex;gap:12px;align-items:center;padding:8px 10px;border-radius:8px;${t.playing ? `background:${palette.background};border:1px solid ${palette.accent}66` : ''}"><div style="width:20px;text-align:center;flex:none">${eq}</div><div style="flex:1;min-width:0"><div style="font-weight:${t.playing ? '800' : '600'};${t.playing ? `color:${palette.accent}` : ''}">${esc(t.title)}</div>${t.artist ? `<div style="opacity:.75;font-size:.88rem">${esc(t.artist)}</div>` : ''}</div><div style="font-family:monospace;opacity:.75;flex:none">${esc(t.duration)}</div></div>`;
+      }).join('');
+      return `<div style="${panelStyle(palette)}">${header}${rows}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'redacted_doc', name: 'Redacted Document', thumbnail: '⬛',
+    description: 'Intelligence-file prose with black-bar redactions. Wrap redacted spans in [[double brackets]]; selecting the text reveals it, like a real redaction failure.',
+    fields: [
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Document title.' },
+      { key: 'body', type: 'markdown', label: 'Body — [[redacted]] spans', purpose: 'Wrap secrets in [[...]].' },
+      ...paperFields()
+    ],
+    defaults: () => ({ heading: '', body: '', paper: '#EDE6D6', ink: '#1E1A14' }),
+    render(block, palette) {
+      const d = block.data;
+      const paper = normalizeColor(d.paper, '#EDE6D6'), ink = normalizeColor(d.ink, '#1E1A14');
+      const parts = String(d.body || '').split(/\[\[(.+?)\]\]/gs);
+      const html = parts.map((part, i) => {
+        if (i % 2 === 0) return renderMarkdownLite(part, 'margin:0 0 10px');
+        return `<span style="background:#111;color:#111;border-radius:2px;padding:0 6px">${esc(part)}</span>`;
+      }).join('');
+      const head = d.heading ? `<div style="text-align:center;font-weight:800;letter-spacing:.14em">${esc(d.heading)}</div><hr style="border:0;border-top:1px dashed ${ink}88;margin:10px 0">` : '';
+      return `<div style="box-sizing:border-box;max-width:600px;margin:14px auto;padding:22px;background:${paper};color:${ink};font:14px/1.65 ui-monospace,monospace;overflow-wrap:anywhere;border-radius:4px;box-shadow:0 2px 10px rgba(0,0,0,.35)">${head}${html}</div>`;
+    }
+  });
+
+  registerBlock({
+    type: 'inventory', name: 'Inventory', thumbnail: '🎒',
+    description: 'Item rows with tag chips — gear, loadout, possessions, evidence locker.',
+    fields: [
+      { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Block title.' },
+      { key: 'items', type: 'list', label: 'Items', purpose: 'One row per item.',
+        itemFields: [
+          { key: 'name', type: 'text', label: 'Item', purpose: 'Item name.' },
+          { key: 'tag', type: 'text', label: 'Tag (optional)', purpose: 'Chip: RARE, EQUIPPED, DAMAGED…' },
+          { key: 'detail', type: 'text', label: 'Detail (optional)', purpose: 'One-line description.' }
+        ],
+        itemDefaults: () => ({ name: '', tag: '', detail: '' }) }
+    ],
+    defaults: () => ({ eyebrow: '', heading: '', items: [] }),
+    render(block, palette) {
+      const d = block.data;
+      const rows = (d.items || []).filter(it => String(it.name || '').trim()).map(it =>
+        `<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid ${palette.accent}33"><div style="flex:1;min-width:0"><div style="font-weight:700">${esc(it.name)}</div>${it.detail ? `<div style="opacity:.8;font-size:.9rem">${esc(it.detail)}</div>` : ''}</div>${it.tag ? `<span style="flex:none;font:700 10px monospace;letter-spacing:.14em;padding:3px 8px;border:1px solid ${palette.accent};border-radius:999px;color:${palette.text}">${esc(it.tag)}</span>` : ''}</div>`
+      ).join('');
+      return `<div style="${panelStyle(palette)}">${eyebrowHtml(d.eyebrow, palette)}${headingHtml(d.heading, palette)}${rows}</div>`;
+    }
+  });
+
   // ─── Draft construction & operations ────────────────────────────────────
   // Every edit — UI or future AI proposal — goes through applyOperation,
   // which validates and returns a new draft. Invalid operations throw

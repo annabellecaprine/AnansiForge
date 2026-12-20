@@ -80,7 +80,7 @@ function sampleDraft() {
 
 test('registry contains the locked v1 menu in order', () => {
   assert.deepStrictEqual(Core.BLOCK_ORDER,
-    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider']);
+    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory']);
   for (const type of Core.BLOCK_ORDER) {
     const def = Core.BLOCK_TYPES[type];
     assert.ok(def.name && def.description && def.fields.length && def.defaults && def.render, type);
@@ -347,6 +347,25 @@ test('divider renders label/rule and blocks get breathing room', () => {
   assert.ok(html.includes('THE RESIDENTS') || html.includes('The Residents'));
   assert.ok(html.includes('✦ ✦ ✦'));
   assert.ok(html.includes('height:14px'), 'spacer between blocks');
+});
+
+test('new blocks render: meters, banner, letter, quote, tracklist, redacted, inventory', () => {
+  let draft = Core.emptyDraft();
+  const add = (type, patch) => {
+    draft = Core.applyOperation(draft, { kind: 'addBlock', type });
+    draft = Core.applyOperation(draft, { kind: 'updateBlock', id: draft.blocks[draft.blocks.length-1].id, patch });
+  };
+  add('stat_meters', { heading: 'POWER GRID', max: 7, imageUrl:'placeholder:hero-portrait', imageAlt:'Hero portrait', imagePosition:'left', stats: [{ id:'s1', label:'Strength', value:6, color:'#3FA34D', note:'' }] });
+  add('alert_banner', { tone:'classified', text:'Eyes only', scroll:true });
+  add('letter', { style:'telegram', heading:'WESTERN UNION', body:'Arriving Tuesday. Stop.', signature:'— P.' });
+  add('pull_quote', { quote:'No matter where you go, there you are.', attribution:'B. Banzai' });
+  add('tracklist', { title:'Hong Kong Cavaliers — Live', artist:'The Cavaliers', coverUrl:'placeholder:album-square', coverAlt:'Album art', tracks:[{ id:'t1', title:'Jet Car', artist:'', duration:'3:42', playing:true }] });
+  add('redacted_doc', { heading:'FILE 7', body:'Subject [[Raven Darkholme]] was seen at [[the facility]].', });
+  add('inventory', { heading:'LOADOUT', items:[{ id:'i1', name:'Vibranium shield', tag:'EQUIPPED', detail:'Painted, scratched, beloved.' }] });
+  const html = Core.renderDraft(draft);
+  for (const needle of ['POWER GRID','6/7','EYES ONLY','<marquee','WESTERN UNION','ARRIVING TUESDAY','there you are','Jet Car','placeholder-square.svg','placeholder-portrait.svg','Raven Darkholme','EQUIPPED','Vibranium shield']) {
+    assert.ok(html.toLowerCase().includes(needle.toLowerCase()), 'missing: ' + needle);
+  }
 });
 
 console.log(`\n${passed} tests passed.`);
