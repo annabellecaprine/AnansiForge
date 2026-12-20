@@ -235,6 +235,7 @@
       'In planning, judge the existing bio honestly before proposing work: if it is already strong, say so and recommend targeted improvements — or leaving it as-is — over a rebuild that would diminish it. A rebuild must earn its place against what exists.',
       'When restyling an existing bio, preserve its facts and voice while improving structure; flag anything you trim and why. An existing bio may be hand-written HTML: treat it as reference content to convert into blocks, never copy its markup. Its images appear as placeholder:existing-image-N in img tags — reuse those exact placeholder values in image fields to keep the real images, with their alt text. Preserve credits and page links as markdown links.',
       'JanitorAI already displays the bot cover image above the bio — do not duplicate it as a hero image unless the user asks; design the opening to complement the cover, not repeat it.',
+      'The toolbox is a menu of choices, not a checklist: a strong bio uses the few blocks that serve this bot and leaves the rest unused. Restraint reads as confidence; using every block type reads as a demo.',
       'Use divider blocks between major sections so the bio breathes; dense stacking reads as a wall.',
       'Preserve existing placeholder slots and palette unless the user asks to change them; never drop an image field to empty when rebuilding. On a repair round, fix only the reported errors — do not redesign or rebuild from scratch.',
       '',
