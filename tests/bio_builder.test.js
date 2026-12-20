@@ -329,4 +329,13 @@ test('proposal apply: redacted existing image restored, replaceDraft ids regener
   assert.ok(replaced.diff.removed.length === 1 && replaced.diff.added.length === 1);
 });
 
+test('proposal parser tolerates stray fences and think blocks', () => {
+  const reply = '<think>planning</think>Summary here.\n```\nnot json\n```\n```json\n{"operations":[{"kind":"setPalette","palette":{"accent":"#FFD700"}}]}\n```';
+  const parsed = Core.parseProposal(reply);
+  assert.strictEqual(parsed.operations.length, 1);
+  assert.ok(parsed.summary.includes('Summary here'));
+  assert.throws(() => Core.parseProposal('```json\n{"operations":[]}\n```\n```json\n{"operations":[]}\n```'),
+    /exactly one/);
+});
+
 console.log(`\n${passed} tests passed.`);

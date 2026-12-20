@@ -879,17 +879,26 @@
   // Extract a build proposal from a model reply. Returns null for a
   // planning (prose-only) reply; throws on malformed build attempts.
   function parseProposal(text) {
-    const src = String(text ?? '');
+    const src = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, '');
     const fences = [...src.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)];
     if (!fences.length) return null;
-    if (fences.length > 1) throw new Error('Proposal must contain exactly one JSON block.');
-    let parsed;
-    try { parsed = JSON.parse(fences[0][1].trim()); }
-    catch (e) { throw new Error('Proposal JSON did not parse: ' + e.message); }
-    if (!parsed || !Array.isArray(parsed.operations)) {
-      throw new Error('Proposal JSON must be an object with an "operations" array.');
+    // Models sometimes add a stray fence (example, echo, trailing code
+    // block). Accept the one fence that parses to an operations object;
+    // only multiple operations blocks are ambiguous.
+    const candidates = [];
+    let parseError = null;
+    for (const fence of fences) {
+      try {
+        const parsed = JSON.parse(fence[1].trim());
+        if (parsed && Array.isArray(parsed.operations)) candidates.push({ fence, parsed });
+      } catch (e) { parseError = e; }
     }
-    const summary = src.replace(fences[0][0], '').trim();
+    if (!candidates.length) {
+      throw new Error('Proposal JSON did not parse: ' + (parseError ? parseError.message : 'no operations array found'));
+    }
+    if (candidates.length > 1) throw new Error('Proposal must contain exactly one JSON operations block.');
+    const { fence, parsed } = candidates[0];
+    const summary = src.replace(fence[0], '').trim();
     return { summary, operations: parsed.operations };
   }
 
