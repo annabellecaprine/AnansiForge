@@ -329,6 +329,10 @@
 
       let proposal = null;
       let failure = null;
+      if (!String(reply || '').trim()) {
+        failure = new Error('The model returned an empty response.');
+        failure.validationErrors = [{ message: 'Your previous response was empty. Reply again with a summary plus exactly one fenced JSON operations block.' }];
+      }
       try {
         const parsed = Core().parseProposal(reply);
         if (parsed) {
@@ -341,7 +345,7 @@
         // One automatic repair round: hand the errors back.
         const repairHistory = [
           ...state.session.messages.map(m => ({ role: m.role, content: m.content })),
-          { role: 'assistant', content: reply },
+          { role: 'assistant', content: String(reply || '').trim() || '(empty response)' },
           { role: 'user', content: '[SYSTEM: Your proposal was rejected and the draft was NOT changed. Errors:\n' +
             (failure.validationErrors || [{ message: failure.message }]).map(e => '- ' + (e.path ? e.path + ': ' : '') + e.message).join('\n') +
             '\nReply again with a corrected summary plus exactly one fenced JSON operations block.]' }
@@ -357,7 +361,9 @@
         } catch (e2) { failure = e2; }
       }
 
-      state.session.messages.push({ role: 'assistant', content: reply, at: new Date().toISOString() });
+      if (String(reply || '').trim()) {
+        state.session.messages.push({ role: 'assistant', content: reply, at: new Date().toISOString() });
+      }
       if (failure) {
         state.session.messages.push({
           role: 'system',
