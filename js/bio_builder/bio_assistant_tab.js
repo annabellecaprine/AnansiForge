@@ -256,6 +256,7 @@
       `Contrast: text-on-panel ${Core().contrastRatio(pal.text, pal.panel)}:1, accent-on-panel ${Core().contrastRatio(pal.accent, pal.panel)}:1. Keep text-on-panel at or above 4.5:1; accent is mainly for borders, so a lower accent ratio is acceptable if you say so. Eyebrow labels render in text color.`,
       contrast.length ? 'Current contrast warnings: ' + contrast.map(w => w.message).join(' ') : 'Current palette passes contrast checks.',
       'Presets: ' + Core().PALETTE_PRESETS.map(p => `${p.name} (${Object.values(p.palette).join(' / ')})`).join('; ') + '.',
+      'If an existing bio in context carries its own colors in its markup, those are the incumbent palette — identify them from the HTML and treat the draft palette as uninitialized default, not as the bio\'s current look. When converting such a bio, setPalette to its incumbent colors unless you argue for a change.',
       'You may propose palette changes with setPalette/setOverride. If colors were sampled from the cover they are in the current palette; if not, propose from presets or the described colors in the notes and say which you did.',
       '',
       '## Toolbox (the only blocks that exist)',
