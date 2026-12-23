@@ -78,9 +78,9 @@ function sampleDraft() {
   return draft;
 }
 
-test('registry contains the locked v1 menu in order', () => {
+test('registry contains the block menu in order', () => {
   assert.deepStrictEqual(Core.BLOCK_ORDER,
-    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory']);
+    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'section']);
   for (const type of Core.BLOCK_ORDER) {
     const def = Core.BLOCK_TYPES[type];
     assert.ok(def.name && def.description && def.fields.length && def.defaults && def.render, type);
@@ -366,6 +366,170 @@ test('new blocks render: meters, banner, letter, quote, tracklist, redacted, inv
   for (const needle of ['POWER GRID','6/7','EYES ONLY','<marquee','WESTERN UNION','ARRIVING TUESDAY','there you are','Jet Car','placeholder-square.svg','placeholder-portrait.svg','Raven Darkholme','EQUIPPED','Vibranium shield']) {
     assert.ok(html.toLowerCase().includes(needle.toLowerCase()), 'missing: ' + needle);
   }
+});
+
+test('enlarge buttons in gallery and selector: unique popovers, placeholders skipped', () => {
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'gallery', data: {
+    heading: 'Documents', layout: 'grid', aspect: 'natural', cropPosition: 'center', enlargeImages: true,
+    cards: [
+      { id: 'doc-1', imageUrl: 'https://example.com/doc-a.webp', imageAlt: 'Document A', imageDecorative: false, label: 'DOC A', title: 'Schematic', caption: 'Readable at full size' },
+      { id: 'doc-2', imageUrl: 'placeholder:doc-b', imageAlt: 'Document B to come', imageDecorative: false, label: 'DOC B', title: 'Pending', caption: '' },
+      { id: 'doc-3', imageUrl: 'https://example.com/doc-c.webp', imageAlt: 'Document C', imageDecorative: false, label: 'DOC C', title: 'Memo', caption: '' }
+    ] } });
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'nested_selector', data: {
+    heading: 'Dossiers', enlargeImages: true,
+    items: [{ id: 'agent-1', name: 'Carter', subtitle: 'Officer', imageUrl: 'https://example.com/carter.webp', imageAlt: 'Carter dossier page', imageDecorative: false, intro: '', readouts: [] }] } });
+  const html = Core.renderDraft(draft);
+  const popIds = [...html.matchAll(/<div id="(bb-exhibit-[^"]+)" popover="auto"/g)].map(m => m[1]);
+  assert.strictEqual(popIds.length, 3, 'two gallery cards + one selector item enlarge; placeholder does not');
+  assert.strictEqual(new Set(popIds).size, 3, 'popover ids unique per card/item');
+  for (const id of popIds) assert.ok(html.includes(`popovertarget="user-content-${id}"`), id);
+  assert.ok(html.includes('Schematic — Readable at full size'), 'caption carried into popover');
+  const preview = Core.previewHtml(html);
+  for (const id of popIds) assert.ok(preview.includes(`id="user-content-${id}"`), 'preview simulates prefix: ' + id);
+  // Default off: existing bios render unchanged.
+  let plain = Core.emptyDraft();
+  plain = Core.applyOperation(plain, { kind: 'addBlock', type: 'gallery', data: {
+    cards: [{ id: 'c1', imageUrl: 'https://example.com/x.webp', imageAlt: 'X', imageDecorative: false, label: '', title: 'X', caption: '' }] } });
+  assert.ok(!Core.renderDraft(plain).includes('popovertarget'));
+});
+
+test('section container: children render/validate/warn/duplicate/propose', () => {
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'section', label: 'Tech intel', data: {
+    heading: '02 / TECHNICAL INTELLIGENCE', defaultOpen: true, group: 'Dossier',
+    children: [
+      { type: 'text_panel', label: 'Brief', data: { heading: 'Flight Assembly', body: 'Recovered **schematics**.' } },
+      { type: 'gallery', data: { heading: 'Documents', enlargeImages: true, cards: [
+        { imageUrl: 'https://example.com/doc.webp', imageAlt: 'Schematic page', title: 'Document A' },
+        { imageUrl: 'placeholder:doc-b', imageAlt: 'Pending page', title: 'Document B' } ] } },
+      { type: 'chat_thread', data: { channel: '#field', speakers: [{ id: 'sp1', name: 'Carter', accent: '#C9A227' }],
+        messages: [{ id: 'm1', speakerId: 'sp1', text: 'Report.' }] } },
+      { type: 'future_block', data: { anything: true } }
+    ] } });
+  const section = draft.blocks[0];
+  assert.strictEqual(section.data.children.length, 4);
+  assert.ok(section.data.children.every(c => c.id), 'child ids assigned');
+  assert.ok(section.data.children[1].data.cards.every(c => c.id), 'child list item ids assigned');
+  const html = Core.renderDraft(draft);
+  assert.ok(html.includes('02 / TECHNICAL INTELLIGENCE'));
+  assert.ok(html.includes('Flight Assembly') && html.includes('#field'));
+  assert.ok(html.includes('name="bb-g-'), 'exclusive group exported');
+  assert.ok(html.includes('popovertarget="user-content-bb-exhibit-'), 'child gallery enlarge works');
+  const warnings = Core.collectWarnings(draft);
+  assert.ok(warnings.some(w => w.kind === 'unknown' && w.message.includes('TECHNICAL')), 'unknown child warned with section context');
+  assert.ok(warnings.some(w => w.kind === 'placeholder' && w.message.includes('TECHNICAL')), 'child placeholder warned');
+  // No section in a section; child validation recurses.
+  assert.throws(() => Core.applyOperation(draft, { kind: 'updateBlock', id: section.id,
+    patch: { children: [{ type: 'section', data: { heading: 'Nested', children: [] } }] } }),
+    /cannot contain other sections/);
+  assert.throws(() => Core.applyOperation(draft, { kind: 'updateBlock', id: section.id,
+    patch: { children: [{ type: 'text_panel', data: { imageUrl: 'javascript:alert(1)' } }] } }),
+    /http\(s\) URL/);
+  // Duplicate regenerates child ids and remaps child chat speakers.
+  const dup = Core.applyOperation(draft, { kind: 'duplicateBlock', id: section.id });
+  const [orig, copy] = dup.blocks;
+  assert.notStrictEqual(orig.data.children[0].id, copy.data.children[0].id);
+  assert.strictEqual(copy.data.children[2].data.messages[0].speakerId,
+    copy.data.children[2].data.speakers[0].id);
+  // Assistant proposal creating a section; child ids freshened.
+  const { draft: proposed, diff } = Core.applyProposal(Core.emptyDraft(), [
+    { kind: 'addBlock', type: 'section', tempId: 'tmp1', label: 'Comms', data: {
+      heading: '03 / INTERCEPTED COMMUNICATIONS',
+      children: [{ id: 'model-child', type: 'foldout', data: { label: 'Intercept', body: 'Extract.' } }] } }
+  ]);
+  assert.notStrictEqual(proposed.blocks[0].data.children[0].id, 'model-child');
+  assert.ok(diff.added.some(n => n.includes('Section')) && diff.added.some(n => n.includes('Foldout')));
+  assert.ok(Core.renderDraft(proposed).includes('INTERCEPTED COMMUNICATIONS'));
+  // Empty section warned.
+  const empty = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type: 'section',
+    data: { heading: 'Empty', children: [] } });
+  assert.ok(Core.collectWarnings(empty).some(w => w.kind === 'empty-section'));
+});
+
+test('completeness warnings: silent drops, replaceDraft, lost image slots', () => {
+  let before = Core.emptyDraft();
+  before = Core.applyOperation(before, { kind: 'addBlock', type: 'section', label: 'Intel', data: {
+    heading: '02 / INTEL', children: [
+      { type: 'gallery', data: { cards: [{ imageUrl: 'placeholder:doc-a', imageAlt: 'Doc A', title: 'A' }] } },
+      { type: 'foldout', label: 'Memo', data: { label: 'Memo', body: 'Text.' } } ] } });
+  before = Core.applyOperation(before, { kind: 'addBlock', type: 'text_panel', label: 'Hook',
+    data: { heading: 'Hook', imageUrl: 'placeholder:hero', imageAlt: 'Hero' } });
+  const sectionId = before.blocks[0].id;
+
+  // Incremental update that quietly drops a section child + its image.
+  const dropped = Core.applyProposal(before, [
+    { kind: 'updateBlock', id: sectionId, patch: { children: [
+      { type: 'foldout', label: 'Memo', data: { label: 'Memo', body: 'Text.' } } ] } }
+  ]);
+  assert.ok(dropped.diff.warnings.some(w => w.kind === 'completeness' && /without an explicit delete/.test(w.message)),
+    'silent child drop flagged');
+  assert.ok(dropped.diff.warnings.some(w => /Image slots drop from 2 to 1/.test(w.message)),
+    'lost image slot flagged');
+
+  // Explicit delete is not flagged as unexpected.
+  const explicit = Core.applyProposal(before, [
+    { kind: 'deleteBlock', id: before.blocks[1].id }
+  ]);
+  assert.ok(!explicit.diff.warnings.some(w => /without an explicit delete/.test(w.message)));
+  assert.ok(explicit.diff.warnings.some(w => /Image slots drop/.test(w.message)),
+    'image loss still surfaced even when deliberate');
+
+  // replaceDraft over a non-empty bio is called out by name.
+  const replaced = Core.applyProposal(before, [
+    { kind: 'replaceDraft', draft: { blocks: [
+      { type: 'text_panel', data: { heading: 'New hook' } } ] } }
+  ]);
+  assert.ok(replaced.diff.warnings.some(w => /replaces the ENTIRE draft/.test(w.message) && w.message.includes('Section')),
+    'whole-draft replacement flagged with existing contents');
+
+  // Pure addition: no completeness warnings.
+  const added = Core.applyProposal(before, [
+    { kind: 'addBlock', type: 'divider', data: { label: 'END' } }
+  ]);
+  assert.ok(!added.diff.warnings.some(w => w.kind === 'completeness'));
+});
+
+test('trusted asset manifest: parse, restore on apply, unknown refs rejected', () => {
+  const parsed = Core.parseAssetManifest([
+    '# Daedalus art',
+    'Carter dossier page = https://example.com/carter.webp',
+    'Flight Assembly Schematic | https://example.com/schematic.webp',
+    'Cover art https://example.com/cover.webp',
+    'Carter dossier page = https://example.com/dupe.webp',
+    'not a manifest line',
+    'Bad scheme = javascript:alert(1)'
+  ].join('\n'));
+  assert.deepStrictEqual(parsed.assets.map(a => a.slug),
+    ['carter-dossier-page', 'flight-assembly-schematic', 'cover-art']);
+  assert.strictEqual(parsed.errors.length, 3, 'duplicate, malformed, and bad-scheme lines reported');
+  const assets = Object.fromEntries(parsed.assets.map(a => [a.slug, a.url]));
+
+  const { draft } = Core.applyProposal(Core.emptyDraft(), [
+    { kind: 'addBlock', type: 'section', data: { heading: '02 / INTEL', children: [
+      { type: 'gallery', data: { enlargeImages: true, cards: [
+        { imageUrl: 'asset:carter-dossier-page', imageAlt: 'Carter dossier', title: 'Document A' },
+        { imageUrl: 'placeholder:pending-doc', imageAlt: 'Pending', title: 'Document B' } ] } } ] } }
+  ], { assets });
+  const card = draft.blocks[0].data.children[0].data.cards[0];
+  assert.strictEqual(card.imageUrl, 'https://example.com/carter.webp', 'asset ref restored to real URL');
+  assert.ok(Core.renderDraft(draft).includes('popovertarget'), 'restored asset can enlarge');
+
+  assert.throws(() => Core.applyProposal(Core.emptyDraft(), [
+    { kind: 'addBlock', type: 'image_exhibit', data: { imageUrl: 'asset:invented-thing', imageAlt: 'X' } }
+  ], { assets }), /Unknown asset reference/);
+  assert.throws(() => Core.applyProposal(Core.emptyDraft(), [
+    { kind: 'addBlock', type: 'image_exhibit', data: { imageUrl: 'asset:carter-dossier-page', imageAlt: 'X' } }
+  ]), /Unknown asset reference/, 'no manifest, no asset refs');
+
+  // Hand-typed unresolved ref in Builder: valid draft, warned, renders placeholder.
+  let manual = Core.emptyDraft();
+  manual = Core.applyOperation(manual, { kind: 'addBlock', type: 'image_exhibit',
+    data: { imageUrl: 'asset:missing-page', imageAlt: 'Missing page', enlarge: true } });
+  const html = Core.renderDraft(manual);
+  assert.ok(html.includes('placeholder-landscape.svg') && !html.includes('popovertarget'));
+  assert.ok(Core.collectWarnings(manual).some(w => w.kind === 'asset'));
 });
 
 console.log(`\n${passed} tests passed.`);

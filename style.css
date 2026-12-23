@@ -5221,6 +5221,8 @@ select.mc-universe-select:focus {
 #bb-preview-frame, #ba-preview-frame { width: 100%; height: 78vh; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: #1a1d27; }
 .bb-undo { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; background: var(--bg-surface-raised); border: 1px solid var(--border-accent); border-radius: var(--radius-md); padding: 10px 14px; box-shadow: var(--shadow-md); z-index: 200; }
 .bb-receipt-total { font-weight: 700; }
+.bb-children { border-left: 3px solid var(--border-accent); padding-left: 12px; display: grid; gap: 10px; }
+.bb-block--child { background: var(--bg-tertiary); margin-bottom: 0; }
 
 /* ─── Bio Assistant ───────────────────────────────────────────────────── */
 .ba-messages { display: grid; gap: 10px; max-height: 52vh; overflow-y: auto; padding: 4px 2px; margin-bottom: 12px; }

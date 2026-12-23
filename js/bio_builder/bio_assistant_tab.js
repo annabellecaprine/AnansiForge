@@ -106,7 +106,8 @@
       modelProfileId: active ? active.id : null,
       messages: [],
       context: defaultContext(),
-      notes: ''
+      notes: '',
+      assetManifest: ''
     });
     state.sessions = [session, ...state.sessions];
     state.session = session;
@@ -204,6 +205,10 @@
     }).join('\n\n');
   }
 
+  function sessionAssets() {
+    return Core().parseAssetManifest((state.session && state.session.assetManifest) || '');
+  }
+
   function buildSystemPrompt(redacted, map) {
     // Redact image URLs embedded in context (e.g. a hand-built HTML bio)
     // into the same placeholder map, so the model can reuse the slot and
@@ -237,7 +242,13 @@
       'JanitorAI already displays the bot cover image above the bio — do not duplicate it as a hero image unless the user asks; design the opening to complement the cover, not repeat it.',
       'The toolbox is a menu of choices, not a checklist: a strong bio uses the few blocks that serve this bot and leaves the rest unused. Restraint reads as confidence; using every block type reads as a demo.',
       'Use divider blocks between major sections so the bio breathes; dense stacking reads as a wall.',
+      'For comprehensive bios, group related blocks inside section blocks (collapsible containers with ordinary blocks as children) — numbered dossier sections, intelligence folders, rosters. A section child is a full block object in data.children; sections cannot nest inside sections. Keep the top level scannable: a reader should see the bio\'s structure from section headings alone.',
       'Preserve existing placeholder slots and palette unless the user asks to change them; never drop an image field to empty when rebuilding. On a repair round, fix only the reported errors — do not redesign or rebuild from scratch.',
+      '',
+      '## Incremental building (large/comprehensive bios)',
+      'replaceDraft is ONLY for a from-scratch build on an empty or near-empty draft, or when the user explicitly asks for a full rebuild. For an existing bio, build incrementally: addBlock/updateBlock/moveBlock/deleteBlock against existing ids, a few operations per reply, so nothing already agreed can be truncated or silently dropped. Never re-emit the whole bio to change part of it.',
+      'Framework-first for comprehensive builds: first propose the skeleton — palette, section blocks with headings, dividers, placeholder slots with alt text — and get it accepted. Then fill one section per build turn with updateBlock patches to that section\'s children (or addBlock inside the plan you agreed). Each turn, state which sections are done and which remain, so completeness is checkable before accepting.',
+      'Before emitting a build proposal, check it against the agreed plan and the current draft: every existing block, section, and image slot not explicitly being removed must still be present afterward. If your proposal removes anything, name it in the summary and say why.',
       '',
       '## Operations vocabulary',
       '- {"kind":"addBlock","type":"<block type>","tempId":"tmp1","label":"editor label","index":0,"data":{...fields},"overrides":{...}}',
@@ -251,6 +262,13 @@
       '',
       '## Images — placeholders only (data security)',
       'You never see, invent, or output real image URLs. Image fields (keys ending in Url) take "placeholder:<slug>" plus alt text describing what belongs there, e.g. "placeholder:cover-hero-landscape" with imageAlt "Robotic wolf on a cabin porch under a full moon". End the slug with -landscape, -portrait, -square, or -banner to choose the placeholder shape. Existing images appear as placeholder:existing-image-N; keep those values unchanged to keep the image. The user plugs in real URLs afterward.',
+      (() => {
+        const { assets } = sessionAssets();
+        return assets.length
+          ? 'Trusted asset manifest — the user has approved these exact images. Reference them in image fields as asset:<slug> (the real URLs are restored on apply; you never see them). Prefer a manifest asset over a placeholder when one fits, and never invent an asset slug not listed here:\n' +
+            assets.map(a => `- asset:${a.slug} — ${a.label}`).join('\n')
+          : 'No trusted asset manifest this session; use placeholders for all new images.';
+      })(),
       '',
       '## Palette',
       `Current palette: background ${pal.background}, panel ${pal.panel}, text ${pal.text}, accent ${pal.accent}.`,
@@ -323,6 +341,8 @@
     try {
       await loadDraft(); // manual edits since last turn are the current state
       let { draft: redacted, map } = redactedDraft();
+      const assetOpts = { existingPlaceholders: map,
+        assets: Object.fromEntries(sessionAssets().assets.map(a => [a.slug, a.url])) };
       let systemPrompt = buildSystemPrompt(redacted, map);
       let reply = await callModel(
         state.session.messages.map(m => ({ role: m.role, content: m.content })), systemPrompt);
@@ -337,7 +357,7 @@
       try {
         const parsed = Core().parseProposal(reply);
         if (parsed) {
-          const applied = Core().applyProposal(state.draft, parsed.operations, { existingPlaceholders: map });
+          const applied = Core().applyProposal(state.draft, parsed.operations, assetOpts);
           proposal = { ...applied, summary: parsed.summary };
         }
       } catch (e) { failure = e; }
@@ -356,7 +376,7 @@
         try {
           const parsed = Core().parseProposal(reply);
           if (!parsed) throw new Error('Repair reply contained no JSON operations block.');
-          const applied = Core().applyProposal(state.draft, parsed.operations, { existingPlaceholders: map });
+          const applied = Core().applyProposal(state.draft, parsed.operations, assetOpts);
           proposal = { ...applied, summary: parsed.summary };
           failure = null;
         } catch (e2) { failure = e2; }
@@ -432,6 +452,18 @@
       <label class="bb-field"><span class="bb-field-label">Chat context notes (cover description, palette intent, tone…)</span>
         <textarea id="ba-notes" rows="4" placeholder="e.g. Cover: robotic wolf on a cabin porch, moonlit, deep blues and silver. Make it feel like a configuration dossier.">${esc(notes)}</textarea></label>
       <div class="bb-hint">Notes ~${tokenEstimate(notes).toLocaleString()} tok · toolbox + current draft are always included · image URLs are redacted to placeholders before sending.</div>
+      ${(() => {
+        const manifest = state.session.assetManifest || '';
+        const parsed = Core().parseAssetManifest(manifest);
+        const status = parsed.assets.length
+          ? `${parsed.assets.length} trusted asset(s): ${parsed.assets.map(a => 'asset:' + a.slug).join(', ')}`
+          : 'No trusted assets yet.';
+        const bad = parsed.errors.length
+          ? `<div class="ba-warning">⚠ ${parsed.errors.length} line(s) not parsed (need “Label = https://…” with a unique label).</div>` : '';
+        return `<label class="bb-field"><span class="bb-field-label">Trusted asset manifest (one per line: Label = image URL)</span>
+          <textarea id="ba-assets" rows="4" placeholder="Carter dossier page = https://…\nFlight assembly schematic = https://…">${esc(manifest)}</textarea></label>
+          <div class="bb-hint">${esc(status)} The model sees labels only (asset:&lt;slug&gt;), never the URLs; refs restore to real URLs when a proposal is applied.</div>${bad}`;
+      })()}
     </div>`;
   }
 
@@ -619,6 +651,12 @@
       if (t.id === 'ba-model' && state.session) {
         state.session.modelProfileId = t.value;
         await saveSession();
+        return;
+      }
+      if (t.id === 'ba-assets' && state.session) {
+        state.session.assetManifest = t.value;
+        await saveSession();
+        render();
         return;
       }
       if (t.id === 'ba-notes' && state.session) {

@@ -90,9 +90,46 @@
   function placeholderImageUrl(value, aspectHint) {
     return PLACEHOLDER_BASE + 'placeholder-' + placeholderVariant(value, aspectHint) + '.svg';
   }
+  // ─── Trusted asset manifest (Bio Assistant) ─────────────────────────────
+  // The user pastes labeled image URLs per session; the model sees only
+  // asset:<slug> labels and references them in image fields. On apply,
+  // refs restore to the real URLs — the model never sees them, and URL
+  // sanitization is not relaxed. Unresolved refs (typed by hand, or a
+  // manifest that changed) render as branded placeholders and warn.
+  function isAssetRef(value) {
+    return typeof value === 'string' && /^asset:[a-z0-9][a-z0-9-]*$/i.test(value.trim());
+  }
+  function assetSlug(value) {
+    return isAssetRef(value) ? value.trim().slice('asset:'.length).toLowerCase() : '';
+  }
+  function slugifyAssetLabel(label) {
+    return String(label || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  // Parse "Label = https://…" / "Label | https://…" / "Label https://…"
+  // lines. Returns { assets:[{label,slug,url}], errors:[line,...] }.
+  function parseAssetManifest(text) {
+    const assets = [], errors = [], seen = new Set();
+    for (const raw of String(text ?? '').split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      const m = line.match(/^(.+?)\s*[=|]\s*(https?:\/\/\S+)$/) ||
+                line.match(/^(.+?)\s+(https?:\/\/\S+)$/);
+      if (!m || !isValidHttpUrl(m[2])) { errors.push(line); continue; }
+      const label = m[1].trim();
+      const slug = slugifyAssetLabel(label);
+      if (!slug || seen.has(slug)) { errors.push(line); continue; }
+      seen.add(slug);
+      assets.push({ label, slug, url: m[2].trim() });
+    }
+    return { assets, errors };
+  }
+
   // Resolve an image field value to a renderable src, or '' if unusable.
   function imageSrc(url, aspectHint) {
     if (isPlaceholderUrl(url)) return placeholderImageUrl(url, aspectHint);
+    if (isAssetRef(url)) {
+      return placeholderImageUrl('placeholder:' + assetSlug(url), aspectHint);
+    }
     if (isValidHttpUrl(url)) return url.trim();
     return '';
   }
@@ -198,6 +235,19 @@
     return `<img src="${esc(src)}" alt="${esc(altText)}" loading="lazy" style="${style || imgStyle}">`;
   }
 
+  // Native popover enlargement, shared by Image Exhibit, Gallery, and
+  // Nested Selector. JanitorAI's editor prefixes element IDs with
+  // user-content- but leaves popovertarget unchanged, so buttons target
+  // the prefixed ID. Placeholder slots never enlarge (nothing real to
+  // read yet). seed must be unique per image within the bio.
+  function enlargeHtml(seed, url, alt, decorative, caption, p) {
+    if (!isValidHttpUrl(url)) return '';
+    const popId = `bb-exhibit-${hashString(seed)}`;
+    const target = `user-content-${popId}`;
+    const cap = caption ? `<div style="margin-top:8px;opacity:.9;font-size:.92rem">${esc(caption)}</div>` : '';
+    return `<div style="margin-top:8px"><button popovertarget="${target}" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Enlarge</button></div><div id="${popId}" popover="auto" style="max-width:min(94vw,900px);max-height:92vh;overflow:auto;padding:12px;border:1px solid ${p.accent};border-radius:12px;background:${p.panel};color:${p.text}">${imageHtml(url, alt, decorative, imgStyle)}${cap}<div style="margin-top:8px"><button popovertarget="${target}" popovertargetaction="hide" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Close</button></div></div>`;
+  }
+
   // ─── Block definitions ──────────────────────────────────────────────────
 
   registerBlock({
@@ -260,6 +310,7 @@
       { key: 'layout', type: 'choice', label: 'Layout', options: ['swipe', 'grid'], purpose: 'Swipe Row scrolls sideways; Wrapping Grid flows onto new rows.' },
       { key: 'aspect', type: 'choice', label: 'Image aspect', options: ['natural', 'landscape', 'portrait', 'square'], purpose: 'Natural keeps each image as-is; others crop uniformly (landscape 3:2, portrait 2:3).' },
       { key: 'cropPosition', type: 'choice', label: 'Crop position', options: ['top', 'center', 'bottom'], purpose: 'Which part of the image survives a uniform crop.' },
+      { key: 'enlargeImages', type: 'toggle', label: 'Enlarge buttons', purpose: 'Native popover enlargement on every card image — for document artwork that must be readable. Placeholder slots never enlarge.' },
       {
         key: 'cards', type: 'list', label: 'Cards', purpose: 'One card per exhibit, portrait, or scene.',
         itemFields: [
@@ -271,17 +322,18 @@
         itemDefaults: () => ({ imageUrl: '', imageAlt: '', imageDecorative: false, label: '', title: '', caption: '' })
       }
     ],
-    defaults: () => ({ heading: '', layout: 'swipe', aspect: 'natural', cropPosition: 'center', cards: [] }),
+    defaults: () => ({ heading: '', layout: 'swipe', aspect: 'natural', cropPosition: 'center', enlargeImages: false, cards: [] }),
     render(block, palette) {
       const d = block.data, p = palette;
       const aspectCss = { landscape: 'aspect-ratio:3/2;object-fit:cover;', portrait: 'aspect-ratio:2/3;object-fit:cover;', square: 'aspect-ratio:1/1;object-fit:cover;' }[d.aspect] || '';
       const posCss = aspectCss ? `object-position:${d.cropPosition === 'top' ? 'top' : d.cropPosition === 'bottom' ? 'bottom' : 'center'};` : '';
-      const cards = (d.cards || []).map(card => {
+      const cards = (d.cards || []).map((card, ci) => {
         const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative, imgStyle + ';' + aspectCss + posCss + 'margin:0 0 10px', d.aspect);
         let inner = img;
         if (card.label) inner += `<div style="${eyebrowStyle(p)}">${esc(card.label)}</div>`;
         if (card.title) inner += `<div style="font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px">${esc(card.title)}</div>`;
         if (card.caption) inner += `<div style="opacity:.85;font-size:.92rem">${esc(card.caption)}</div>`;
+        if (d.enlargeImages) inner += enlargeHtml(block.id + ':' + (card.id || ci), card.imageUrl, card.imageAlt, card.imageDecorative, [card.title, card.caption].filter(Boolean).join(' — '), p);
         const flex = d.layout === 'grid'
           ? 'box-sizing:border-box;min-width:0;padding:14px;border-radius:12px'
           : 'box-sizing:border-box;flex:0 0 min(82%,250px);scroll-snap-align:start;padding:14px;border-radius:12px';
@@ -303,6 +355,7 @@
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the heading.' },
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Selector title, e.g. LUNA // CONFIGURATION SELECTOR.' },
+      { key: 'enlargeImages', type: 'toggle', label: 'Enlarge buttons', purpose: 'Native popover enlargement on every item image — for dossier/document artwork that must be readable. Placeholder slots never enlarge.' },
       {
         key: 'items', type: 'list', label: 'Outer items', purpose: 'One per form/configuration. Numbering is generated from position.',
         itemFields: [
@@ -322,7 +375,7 @@
         itemDefaults: () => ({ name: '', subtitle: '', imageUrl: '', imageAlt: '', imageDecorative: false, intro: '', readouts: [{ id: generateId(), label: 'Sensors', body: '' }] })
       }
     ],
-    defaults: () => ({ eyebrow: '', heading: '', items: [] }),
+    defaults: () => ({ eyebrow: '', heading: '', enlargeImages: false, items: [] }),
     render(block, palette) {
       const d = block.data, p = palette;
       const outerName = `bb-sel-${hashString(block.id)}`;
@@ -334,7 +387,9 @@
         const readouts = (item.readouts || []).map((r, ri) =>
           `<details name="${innerName}"${ri === 0 ? ' open' : ''} style="margin:6px 0;padding:8px 12px;border:1px solid ${p.accent}44;border-radius:8px;background:${p.background};color:${p.text}"><summary style="cursor:pointer;font-weight:700">${esc(r.label || 'Readout')}</summary><div style="margin-top:6px">${renderMarkdownLite(r.body, 'margin:0 0 8px')}</div></details>`
         ).join('');
-        return `<details name="${outerName}"${idx === 0 ? ' open' : ''} style="box-sizing:border-box;margin:8px 0;padding:12px 14px;border:1px solid ${p.accent}55;border-radius:10px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere"><summary style="cursor:pointer;font-weight:800">${num} / ${esc(title || 'Item')}</summary><div style="margin-top:10px">${img}${renderMarkdownLite(item.intro, 'margin:0 0 10px')}${readouts}</div></details>`;
+        const enlarge = d.enlargeImages
+          ? enlargeHtml(block.id + ':' + (item.id || idx), item.imageUrl, item.imageAlt, item.imageDecorative, title, p) : '';
+        return `<details name="${outerName}"${idx === 0 ? ' open' : ''} style="box-sizing:border-box;margin:8px 0;padding:12px 14px;border:1px solid ${p.accent}55;border-radius:10px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere"><summary style="cursor:pointer;font-weight:800">${num} / ${esc(title || 'Item')}</summary><div style="margin-top:10px">${img}${enlarge}${renderMarkdownLite(item.intro, 'margin:0 0 10px')}${readouts}</div></details>`;
       }).join('');
       let head = '';
       if (d.eyebrow) head += `<div style="${eyebrowStyle(p)};margin-top:12px">${esc(d.eyebrow)}</div>`;
@@ -442,18 +497,13 @@
     render(block, palette) {
       const d = block.data, p = palette;
       if (!imageSrc(d.imageUrl)) return '';
-      const placeholder = isPlaceholderUrl(d.imageUrl);
+      const placeholder = isPlaceholderUrl(d.imageUrl) || isAssetRef(d.imageUrl);
       const url = imageSrc(d.imageUrl);
-      const popId = `bb-exhibit-${hashString(block.id)}`;
-      // JanitorAI's editor prefixes element IDs with user-content- but
-      // leaves popovertarget unchanged, so buttons target the prefixed ID.
-      const target = `user-content-${popId}`;
       const img = imageHtml(url, d.imageAlt, d.imageDecorative, imgStyle);
       const caption = d.caption ? `<div style="margin-top:8px;opacity:.9;font-size:.92rem">${esc(d.caption)}</div>` : '';
       const original = placeholder ? '' : `<div style="margin-top:6px"><a href="${esc(url)}" style="color:${p.accent};font-weight:700">${esc(d.originalLabel || 'View original')}</a></div>`;
-      const enlarge = (d.enlarge && !placeholder)
-        ? `<div style="margin-top:8px"><button popovertarget="${target}" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Enlarge</button></div><div id="${popId}" popover="auto" style="max-width:min(94vw,900px);max-height:92vh;overflow:auto;padding:12px;border:1px solid ${p.accent};border-radius:12px;background:${p.panel};color:${p.text}">${imageHtml(url, d.imageAlt, d.imageDecorative, imgStyle)}${caption}<div style="margin-top:8px"><button popovertarget="${target}" popovertargetaction="hide" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Close</button></div></div>`
-        : '';
+      const enlarge = d.enlarge
+        ? enlargeHtml(block.id, d.imageUrl, d.imageAlt, d.imageDecorative, d.caption, p) : '';
       return `<div style="${panelStyle(p)}">${img}${caption}${enlarge}${original}</div>`;
     }
   });
@@ -729,6 +779,32 @@
     }
   });
 
+  registerBlock({
+    type: 'section', name: 'Section', thumbnail: '🗂',
+    description: 'A collapsible container holding other blocks inside one expandable section — intelligence folders, ensemble rosters, equipment catalogues, lore collections. Children are ordinary blocks (no section inside a section).',
+    fields: [
+      { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the section heading.' },
+      { key: 'heading', type: 'text', label: 'Section heading', purpose: 'The always-visible summary line, e.g. 02 / TECHNICAL INTELLIGENCE.' },
+      { key: 'defaultOpen', type: 'toggle', label: 'Open by default', purpose: 'Starts expanded when the bio loads.' },
+      { key: 'group', type: 'text', label: 'Exclusive group (optional)', purpose: 'Sections/foldouts with the same group name open one at a time. Blank = independent.' },
+      { key: 'children', type: 'blocks', label: 'Blocks in this section', purpose: 'Array of ordinary block objects {"type":"...","label":"...","data":{...},"overrides":{...}} rendered inside the section. No nested sections.' }
+    ],
+    defaults: () => ({ eyebrow: '', heading: '', defaultOpen: false, group: '', children: [] }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const group = String(d.group || '').trim();
+      const nameAttr = group ? ` name="bb-g-${hashString(group.toLowerCase())}"` : '';
+      const openAttr = d.defaultOpen ? ' open' : '';
+      const inner = (d.children || []).map(child => {
+        const def = BLOCK_TYPES[child.type];
+        if (!def || child.type === 'section') return ''; // unknown/nested: omitted, warned elsewhere
+        return def.render(child, resolvePalette(p, child));
+      }).filter(Boolean).join('<div style="height:14px"></div>');
+      const eyebrow = d.eyebrow ? `<div style="${eyebrowStyle(p)};margin-top:12px">${esc(d.eyebrow)}</div>` : '';
+      return `${eyebrow}<details${nameAttr}${openAttr} style="box-sizing:border-box;margin:8px 0;padding:12px 14px;border:1px solid ${p.accent}55;border-radius:10px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere"><summary style="cursor:pointer;font:700 13px/1.5 monospace;letter-spacing:.09em;color:${p.text};text-transform:uppercase;overflow-wrap:anywhere">${esc(d.heading || 'Section')}</summary><div style="margin-top:10px">${inner}</div></details>`;
+    }
+  });
+
   // ─── Draft construction & operations ────────────────────────────────────
   // Every edit — UI or future AI proposal — goes through applyOperation,
   // which validates and returns a new draft. Invalid operations throw
@@ -764,6 +840,40 @@
     return ensureItemIds(field, item);
   }
 
+  // Normalize a block's data in place: defaults merged, list item ids
+  // present, section children normalized recursively. Unknown blocks
+  // pass through opaquely.
+  function normalizeBlock(block) {
+    const def = BLOCK_TYPES[block.type];
+    if (!def) return block;
+    block.data = { ...def.defaults(), ...(block.data || {}) };
+    block.overrides = block.overrides || {};
+    for (const field of def.fields) {
+      if (field.type === 'list' && Array.isArray(block.data[field.key])) {
+        block.data[field.key] = block.data[field.key].map(item => ensureItemIds(field, item));
+      }
+      if (field.type === 'blocks') {
+        const children = Array.isArray(block.data[field.key]) ? block.data[field.key] : [];
+        block.data[field.key] = children.map(child => normalizeBlock({
+          overrides: {}, ...child, id: child.id || generateId(), data: child.data || {}
+        }));
+      }
+    }
+    return block;
+  }
+
+  // All blocks in a draft, section children included (parent first).
+  function flattenBlocks(blocks) {
+    const out = [];
+    for (const block of blocks || []) {
+      out.push(block);
+      if (block.type === 'section' && block.data && Array.isArray(block.data.children)) {
+        out.push(...flattenBlocks(block.data.children));
+      }
+    }
+    return out;
+  }
+
   function emptyDraft() {
     return { palette: { ...DEFAULT_PALETTE }, blocks: [] };
   }
@@ -772,9 +882,9 @@
     if (value === undefined || value === null || value === '') return;
     if (field.type === 'url' && !isValidHttpUrl(value)) {
       const isImageField = /Url$/.test(field.key || '');
-      if (!(isImageField && isPlaceholderUrl(value))) {
+      if (!(isImageField && (isPlaceholderUrl(value) || isAssetRef(value)))) {
         errors.push({ path, message: isImageField
-          ? `${field.label} must be an http(s) URL or a placeholder:<slug>.`
+          ? `${field.label} must be an http(s) URL, a placeholder:<slug>, or an asset:<slug> from the trusted manifest.`
           : `${field.label} must be an http(s) URL.` });
       }
     }
@@ -815,6 +925,24 @@
       const v = block.overrides && block.overrides[token];
       if (v && !isHexColor(v)) errors.push({ path: pathPrefix + 'overrides.' + token, message: `Override ${token} must be a hex color.` });
     }
+    // Section children validate recursively; no section in a section.
+    if (block.type === 'section') {
+      const children = block.data.children;
+      if (children !== undefined && !Array.isArray(children)) {
+        errors.push({ path: pathPrefix + 'children', message: 'Section children must be a list of blocks.' });
+      }
+      (Array.isArray(children) ? children : []).forEach((child, ci) => {
+        if (!child || typeof child !== 'object' || !child.type) {
+          errors.push({ path: `${pathPrefix}children[${ci}]`, message: 'Section child must be a block object with a type.' });
+          return;
+        }
+        if (child.type === 'section') {
+          errors.push({ path: `${pathPrefix}children[${ci}]`, message: 'Sections cannot contain other sections.' });
+          return;
+        }
+        errors.push(...validateBlock(child, `${pathPrefix}children[${ci}].`));
+      });
+    }
     // Foldout group rule: at most one default-open per group (checked at draft level).
     // Chat rule: messages must reference an existing speaker.
     if (block.type === 'chat_thread') {
@@ -837,10 +965,10 @@
     (draft.blocks || []).forEach((block, i) => {
       errors.push(...validateBlock(block, `blocks[${i}].`));
     });
-    // One default-open foldout per exclusive group.
+    // One default-open foldout/section per exclusive group (children too).
     const openGroups = new Map();
-    for (const block of draft.blocks || []) {
-      if (block.type === 'foldout' && block.data.defaultOpen && String(block.data.group || '').trim()) {
+    for (const block of flattenBlocks(draft.blocks || [])) {
+      if ((block.type === 'foldout' || block.type === 'section') && block.data && block.data.defaultOpen && String(block.data.group || '').trim()) {
         const g = block.data.group.trim().toLowerCase();
         if (openGroups.has(g)) {
           errors.push({ path: 'blocks', message: `Group "${block.data.group}" has more than one default-open foldout.` });
@@ -881,12 +1009,8 @@
         if (op.id) block.id = String(op.id);
         if (op.data && typeof op.data === 'object') {
           block.data = { ...block.data, ...clone(op.data) };
-          for (const field of BLOCK_TYPES[block.type].fields) {
-            if (field.type === 'list' && Array.isArray(block.data[field.key])) {
-              block.data[field.key] = block.data[field.key].map(item => ensureItemIds(field, item));
-            }
-          }
         }
+        normalizeBlock(block);
         if (op.overrides && typeof op.overrides === 'object') block.overrides = clone(op.overrides);
         if (op.label) block.label = String(op.label).trim().slice(0, 80);
         const at = op.index === undefined ? next.blocks.length : Math.max(0, Math.min(op.index, next.blocks.length));
@@ -899,12 +1023,8 @@
         const block = next.blocks[i];
         if (!BLOCK_TYPES[block.type]) throw new Error('Unknown blocks cannot be edited in this version.');
         block.data = { ...block.data, ...clone(op.patch || {}) };
-        // Keep list item ids stable/present after any list replacement.
-        for (const field of BLOCK_TYPES[block.type].fields) {
-          if (field.type === 'list' && Array.isArray(block.data[field.key])) {
-            block.data[field.key] = block.data[field.key].map(item => ensureItemIds(field, item));
-          }
-        }
+        // Keep list item ids stable/present; normalize section children.
+        normalizeBlock(block);
         break;
       }
       case 'moveBlock': {
@@ -919,12 +1039,28 @@
         const i = findIdx(op.id);
         if (i < 0) throw new Error('Block not found.');
         const copy = regenerateIds(clone(next.blocks[i]));
-        // Chat speaker references must follow the regenerated speaker ids.
-        if (copy.type === 'chat_thread') {
-          const orig = next.blocks[i].data.speakers || [];
-          const dup = copy.data.speakers || [];
-          const idMap = new Map(orig.map((s, si) => [s.id, dup[si] && dup[si].id]));
-          (copy.data.messages || []).forEach(m => { if (idMap.has(m.speakerId)) m.speakerId = idMap.get(m.speakerId); });
+        // Chat speaker references must follow the regenerated speaker
+        // ids, including chat threads inside a duplicated section.
+        const remapChat = (orig, dup) => {
+          if (!orig || !dup) return;
+          if (dup.type === 'chat_thread') {
+            const speakers = orig.data.speakers || [];
+            const dupSpeakers = dup.data.speakers || [];
+            const idMap = new Map(speakers.map((s, si) => [s.id, dupSpeakers[si] && dupSpeakers[si].id]));
+            (dup.data.messages || []).forEach(m => { if (idMap.has(m.speakerId)) m.speakerId = idMap.get(m.speakerId); });
+          }
+          const oc = (orig.data && orig.data.children) || [];
+          const dc = (dup.data && dup.data.children) || [];
+          dc.forEach((child, ci) => remapChat(oc[ci], child));
+        };
+        remapChat(next.blocks[i], copy);
+        // A duplicated default-open grouped foldout/section would break
+        // the one-open-per-group rule; the copy starts closed.
+        for (const b of flattenBlocks([copy])) {
+          if ((b.type === 'foldout' || b.type === 'section') && b.data &&
+              b.data.defaultOpen && String(b.data.group || '').trim()) {
+            b.data.defaultOpen = false;
+          }
         }
         next.blocks.splice(i + 1, 0, copy);
         break;
@@ -958,19 +1094,8 @@
       case 'replaceDraft': {
         const incoming = clone(op.draft || {});
         next.palette = { ...DEFAULT_PALETTE, ...(incoming.palette || {}) };
-        next.blocks = (Array.isArray(incoming.blocks) ? incoming.blocks : []).map(b => {
-          const block = { overrides: {}, ...b, id: b.id || generateId(), data: b.data || {} };
-          const def = BLOCK_TYPES[block.type];
-          if (def) {
-            block.data = { ...def.defaults(), ...block.data };
-            for (const field of def.fields) {
-              if (field.type === 'list' && Array.isArray(block.data[field.key])) {
-                block.data[field.key] = block.data[field.key].map(item => ensureItemIds(field, item));
-              }
-            }
-          }
-          return block;
-        });
+        next.blocks = (Array.isArray(incoming.blocks) ? incoming.blocks : []).map(b =>
+          normalizeBlock({ overrides: {}, ...b, id: b.id || generateId(), data: b.data || {} }));
         break;
       }
       default:
@@ -1015,22 +1140,36 @@
       if (isPlaceholderUrl(url)) {
         warnings.push({ kind: 'placeholder', message: `${where} still has an unresolved image placeholder (${url.trim()}) — plug in a real URL in Bio Builder.` });
       }
-      if ((isValidHttpUrl(url) || isPlaceholderUrl(url)) && !decorative && !String(alt || '').trim()) {
+      if (isAssetRef(url)) {
+        warnings.push({ kind: 'asset', message: `${where} still has an unresolved asset reference (${url.trim()}) — it was not in the session manifest when applied; plug in a real URL in Bio Builder.` });
+      }
+      if ((isValidHttpUrl(url) || isPlaceholderUrl(url) || isAssetRef(url)) && !decorative && !String(alt || '').trim()) {
         warnings.push({ kind: 'alt', message: `${where} has an image with no alt text and is not marked decorative.` });
       }
     };
-    for (const block of draft.blocks || []) {
-      const def = BLOCK_TYPES[block.type];
-      if (!def) {
-        warnings.push({ kind: 'unknown', message: `Unknown block (${block.type}) is preserved in the draft but omitted from the export.` });
-        continue;
+    const walkBlocks = (blocks, where) => {
+      for (const block of blocks || []) {
+        const def = BLOCK_TYPES[block.type];
+        if (!def) {
+          warnings.push({ kind: 'unknown', message: `Unknown block (${block.type})${where} is preserved in the draft but omitted from the export.` });
+          continue;
+        }
+        const d = block.data || {};
+        if (block.type === 'section') {
+          const label = d.heading ? `Section "${d.heading}"` : 'Section';
+          if (!(d.children || []).length) {
+            warnings.push({ kind: 'empty-section', message: `${label} has no blocks inside it.` });
+          }
+          walkBlocks(d.children, ` in ${label}`);
+          continue;
+        }
+        if (block.type === 'text_panel' || block.type === 'image_exhibit') checkImage(d.imageUrl, d.imageAlt, d.imageDecorative, def.name + where);
+        if (block.type === 'gallery') (d.cards || []).forEach((c, i) => checkImage(c.imageUrl, c.imageAlt, c.imageDecorative, `Gallery card ${i + 1}${where}`));
+        if (block.type === 'nested_selector') (d.items || []).forEach((it, i) => checkImage(it.imageUrl, it.imageAlt, it.imageDecorative, `Selector item ${i + 1}${where}`));
+        if (block.type === 'chat_thread') (d.speakers || []).forEach(sp => checkImage(sp.avatarUrl, sp.avatarAlt, sp.avatarDecorative, `Speaker ${sp.name || ''}`.trim() + where));
       }
-      const d = block.data || {};
-      if (block.type === 'text_panel' || block.type === 'image_exhibit') checkImage(d.imageUrl, d.imageAlt, d.imageDecorative, def.name);
-      if (block.type === 'gallery') (d.cards || []).forEach((c, i) => checkImage(c.imageUrl, c.imageAlt, c.imageDecorative, `Gallery card ${i + 1}`));
-      if (block.type === 'nested_selector') (d.items || []).forEach((it, i) => checkImage(it.imageUrl, it.imageAlt, it.imageDecorative, `Selector item ${i + 1}`));
-      if (block.type === 'chat_thread') (d.speakers || []).forEach(s => checkImage(s.avatarUrl, s.avatarAlt, s.avatarDecorative, `Speaker ${s.name || ''}`.trim()));
-    }
+    };
+    walkBlocks(draft.blocks, '');
     return warnings;
   }
 
@@ -1128,6 +1267,8 @@
   // Validate + apply proposal operations to a clone of draft.
   // opts.existingPlaceholders: { 'placeholder:existing-1': 'https://…' }
   //   redaction map — real URLs the model never saw, restored on apply.
+  // opts.assets: { '<slug>': 'https://…' } trusted manifest; the model
+  //   references asset:<slug>, restored here. Unknown asset refs error.
   // Throws with .validationErrors on any failure; draft untouched.
   function applyProposal(draft, operations, opts = {}) {
     if (!Array.isArray(operations) || !operations.length) {
@@ -1135,7 +1276,11 @@
     }
     const errors = [];
     const existingUrls = collectImageUrls(draft);
-    const redaction = opts.existingPlaceholders || {};
+    const assetMap = {};
+    for (const [slug, url] of Object.entries(opts.assets || {})) {
+      if (isValidHttpUrl(url)) assetMap['asset:' + slugifyAssetLabel(slug)] = url.trim();
+    }
+    const redaction = { ...(opts.existingPlaceholders || {}), ...assetMap };
     const ops = clone(operations);
 
     const scan = (value, path, key) => {
@@ -1146,10 +1291,15 @@
         if (key && /Url$/.test(key) && value.trim()) {
           const v = value.trim();
           if (isPlaceholderUrl(v)) { /* ok, restored below if redacted */ }
+          else if (isAssetRef(v)) {
+            if (!assetMap[v.toLowerCase()]) {
+              errors.push({ path, message: `Unknown asset reference "${v}" — only asset:<slug> labels from the trusted manifest may be used.` });
+            }
+          }
           else if (isValidHttpUrl(v) && !existingUrls.has(v)) {
             errors.push({ path, message: `Image fields must use placeholder:<slug>, never a real URL (${v}).` });
           } else if (!isValidHttpUrl(v)) {
-            errors.push({ path, message: `Image field must be placeholder:<slug> (got "${v}").` });
+            errors.push({ path, message: `Image field must be placeholder:<slug> or a manifest asset:<slug> (got "${v}").` });
           }
         }
       } else if (Array.isArray(value)) {
@@ -1197,6 +1347,15 @@
       } else if (op.id && tempIds.has(String(op.id))) {
         op = { ...op, id: tempIds.get(String(op.id)) };
       }
+      // Section children get fresh ids: no operation can target a child
+      // directly, and model-supplied child ids could collide.
+      const freshChildIds = (blocks) => (blocks || []).forEach(b => {
+        if (b && b.data && Array.isArray(b.data.children)) {
+          b.data.children = b.data.children.map(c => ({ ...c, id: generateId() }));
+        }
+      });
+      if (op.data && Array.isArray(op.data.children)) { op = clone(op); freshChildIds([op]); }
+      if (op.patch && Array.isArray(op.patch.children)) { op = clone(op); freshChildIds([{ data: op.patch }]); }
       if (op.kind === 'replaceDraft' && op.draft && Array.isArray(op.draft.blocks)) {
         op = clone(op);
         const seen = new Set();
@@ -1206,10 +1365,11 @@
           seen.add(id);
           return { ...b, id };
         });
+        freshChildIds(op.draft.blocks);
       }
       next = applyOperation(next, op);
     }
-    return { draft: next, diff: diffSummary(draft, next) };
+    return { draft: next, diff: diffSummary(draft, next, ops) };
   }
 
   function blockName(block) {
@@ -1218,16 +1378,23 @@
     return block.label ? `${base} - "${block.label}"` : base;
   }
 
-  function diffSummary(before, after) {
-    const beforeById = new Map((before.blocks || []).map(b => [b.id, b]));
-    const afterById = new Map((after.blocks || []).map(b => [b.id, b]));
+  function diffSummary(before, after, operations) {
+    const beforeFlat = flattenBlocks(before.blocks || []);
+    const afterFlat = flattenBlocks(after.blocks || []);
+    const beforeById = new Map(beforeFlat.map(b => [b.id, b]));
+    const afterById = new Map(afterFlat.map(b => [b.id, b]));
+    const comparable = (b) => {
+      if (b.type !== 'section') return JSON.stringify(b);
+      const { children, ...rest } = b.data || {};
+      return JSON.stringify({ ...b, data: rest });
+    };
     const added = [], removed = [], edited = [];
-    for (const b of after.blocks || []) {
+    for (const b of afterFlat) {
       const prev = beforeById.get(b.id);
       if (!prev) added.push(blockName(b));
-      else if (JSON.stringify(prev) !== JSON.stringify(b)) edited.push(blockName(b));
+      else if (comparable(prev) !== comparable(b)) edited.push(blockName(b));
     }
-    for (const b of before.blocks || []) if (!afterById.has(b.id)) removed.push(blockName(b));
+    for (const b of beforeFlat) if (!afterById.has(b.id)) removed.push(blockName(b));
     const paletteChanges = [];
     for (const token of PALETTE_TOKENS) {
       const from = normalizeColor((before.palette || {})[token], DEFAULT_PALETTE[token]);
@@ -1240,10 +1407,48 @@
     if (edited.length) lines.push(`Edited: ${edited.join(', ')}`);
     if (paletteChanges.length) lines.push(`Palette: ${paletteChanges.join('; ')}`);
     if (!lines.length) lines.push('No changes.');
+    // Completeness check (Daedalus post-mortem): flag content a
+    // proposal drops without an explicit delete, whole-draft
+    // replacement of a non-empty bio, and lost image slots — the
+    // truncation/partial-replacement failure modes of large builds.
+    const completeness = [];
+    const ops = Array.isArray(operations) ? operations : [];
+    const explicitDeletes = new Set(ops.filter(o => o && o.kind === 'deleteBlock').map(o => String(o.id)));
+    const usedReplaceDraft = ops.some(o => o && o.kind === 'replaceDraft');
+    if (usedReplaceDraft && beforeFlat.length) {
+      completeness.push({ kind: 'completeness', message:
+        `This proposal replaces the ENTIRE draft (${beforeFlat.length} existing blocks including section children: ${(before.blocks || []).map(blockName).join(', ')}). Verify nothing agreed is missing before accepting.` });
+    } else {
+      const unexpected = beforeFlat.filter(b => !afterById.has(b.id) && !explicitDeletes.has(String(b.id)));
+      if (unexpected.length) {
+        completeness.push({ kind: 'completeness', message:
+          `Proposal drops ${unexpected.length} existing block(s) without an explicit delete: ${unexpected.map(blockName).join(', ')}. Confirm this is intended.` });
+      }
+    }
+    const countImageSlots = (blocks) => {
+      let n = 0;
+      const walk = (v) => {
+        if (Array.isArray(v)) return v.forEach(walk);
+        if (v && typeof v === 'object') {
+          for (const [k, val] of Object.entries(v)) {
+            if (/Url$/.test(k) && typeof val === 'string' && val.trim()) n++;
+            else walk(val);
+          }
+        }
+      };
+      walk(blocks || []);
+      return n;
+    };
+    const imagesBefore = countImageSlots(before.blocks);
+    const imagesAfter = countImageSlots(after.blocks);
+    if (imagesAfter < imagesBefore) {
+      completeness.push({ kind: 'completeness', message:
+        `Image slots drop from ${imagesBefore} to ${imagesAfter} — ${imagesBefore - imagesAfter} image(s)/placeholder(s) would be lost.` });
+    }
     return {
       added, removed, edited, paletteChanges, lines,
-      warnings: [...contrastWarnings(after.palette),
-        ...collectWarnings(after).filter(w => w.kind === 'placeholder')]
+      warnings: [...completeness, ...contrastWarnings(after.palette),
+        ...collectWarnings(after).filter(w => w.kind === 'placeholder' || w.kind === 'empty-section' || w.kind === 'asset')]
     };
   }
 
@@ -1275,9 +1480,14 @@
     renderDraft,
     previewHtml,
     collectWarnings,
+    flattenBlocks,
     draftFromPlainTextBio,
     looksLikeHtml,
     isPlaceholderUrl,
+    isAssetRef,
+    assetSlug,
+    slugifyAssetLabel,
+    parseAssetManifest,
     placeholderSlug,
     placeholderVariant,
     placeholderImageUrl,

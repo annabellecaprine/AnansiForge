@@ -268,10 +268,12 @@
       }
       case 'url': {
         const isPlaceholder = Core().isPlaceholderUrl && Core().isPlaceholderUrl(value);
+        const isAsset = Core().isAssetRef && Core().isAssetRef(value);
         const thumbSrc = Core().imageSrc ? Core().imageSrc(value) : '';
         const thumb = thumbSrc ? `<img class="bb-url-thumb" src="${esc(thumbSrc)}" alt="" loading="lazy" onerror="this.classList.add('bb-broken')">` : '';
-        const hint = isPlaceholder ? '<span class="bb-placeholder-hint">⚠ placeholder — plug in a real URL</span>' : '';
-        return `<label class="bb-field${isPlaceholder ? ' bb-field--placeholder' : ''}">${label}<span class="bb-url-row"><input type="url" ${idAttr} value="${esc(value || '')}" placeholder="https://…">${thumb}</span>${hint}</label>`;
+        const hint = isPlaceholder ? '<span class="bb-placeholder-hint">⚠ placeholder — plug in a real URL</span>'
+          : isAsset ? '<span class="bb-placeholder-hint">⚠ unresolved asset reference — plug in a real URL</span>' : '';
+        return `<label class="bb-field${isPlaceholder || isAsset ? ' bb-field--placeholder' : ''}">${label}<span class="bb-url-row"><input type="url" ${idAttr} value="${esc(value || '')}" placeholder="https://…">${thumb}</span>${hint}</label>`;
       }
       default: {
         const listAttr = field.key === 'group' ? ' list="bb-foldout-groups"' : '';
@@ -307,49 +309,77 @@
       <button class="mc-btn mc-btn-secondary mc-btn-sm" data-bb-item-add="${esc(path)}">+ Add</button></div>${rows}</div>`;
   }
 
-  function overridesHTML(block) {
+  function overridesHTML(block, childIndex = null) {
     const rows = Core().PALETTE_TOKENS.map(token => {
       const v = block.overrides && block.overrides[token];
+      const inputAttr = childIndex === null ? `data-bb-override="${token}"` : `data-bb-child-override="${childIndex}:${token}"`;
+      const resetAttr = childIndex === null ? `data-bb-override-reset="${token}"` : `data-bb-child-override-reset="${childIndex}:${token}"`;
       return `<label class="bb-override"><span>${token}</span>
-        <input type="color" data-bb-override="${token}" value="${esc(Core().normalizeColor(v || state.draft.palette[token], '#000000'))}">
-        ${v ? `<button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-override-reset="${token}" title="Reset to inherit">inherit</button>` : '<span class="bb-hint">inherited</span>'}
+        <input type="color" ${inputAttr} value="${esc(Core().normalizeColor(v || state.draft.palette[token], '#000000'))}">
+        ${v ? `<button class="mc-btn mc-btn-ghost mc-btn-sm" ${resetAttr} title="Reset to inherit">inherit</button>` : '<span class="bb-hint">inherited</span>'}
       </label>`;
     }).join('');
     return `<details class="bb-overrides"><summary>Palette overrides</summary>${rows}</details>`;
   }
 
-  function blockHTML(block, index) {
+  function childrenHTML(section) {
+    const kids = section.data.children || [];
+    const menu = Core().BLOCK_ORDER.filter(t => t !== 'section').map(type => {
+      const def = Core().BLOCK_TYPES[type];
+      return `<button class="bb-menu-item" data-bb-child-add="${type}" title="${esc(def.description)}"><span class="bb-thumb">${esc(def.thumbnail)}</span>${esc(def.name)}</button>`;
+    }).join('');
+    return `<div class="bb-children">
+      <div class="bb-list-head"><span>Blocks in this section (${kids.length})</span></div>
+      ${kids.map((child, ci) => blockHTML(child, ci, `children.${ci}.`, ci)).join('') ||
+        '<div class="bb-hint">Empty section — add blocks below.</div>'}
+      <div class="bb-card-title" style="margin-top:10px">Add a block to this section</div>
+      <div class="bb-menu">${menu}</div>
+    </div>`;
+  }
+
+  // prefix/childIndex set when rendering a block inside a section:
+  // field paths stay relative to the section's data, so edits flow
+  // through updateBlock on the section like any other field.
+  function blockHTML(block, index, prefix = '', childIndex = null) {
+    const isChild = childIndex !== null;
     const def = Core().BLOCK_TYPES[block.type];
-    if (!def) {
-      return `<div class="bb-block bb-block--unknown" data-bb-block="${esc(block.id)}">
-        <div class="bb-block-head"><span>⚠ Unknown block (${esc(block.type)}) — preserved, omitted from export</span>
-        <span class="bb-block-actions">
+    const actions = isChild
+      ? `<span class="bb-block-actions">
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-move="${childIndex}:-1" title="Move up">↑</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-move="${childIndex}:1" title="Move down">↓</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-dup="${childIndex}" title="Duplicate block">⧉</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-del="${childIndex}" title="Delete block">✕</button>
+        </span>`
+      : `<span class="bb-block-actions">
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="-1" title="Move up">↑</button>
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="1" title="Move down">↓</button>
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-duplicate title="Duplicate block">⧉</button>
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-delete title="Delete block">✕</button>
-        </span></div></div>`;
+        </span>`;
+    if (!def) {
+      return `<div class="bb-block bb-block--unknown" ${isChild ? `data-bb-child-block="${esc(block.id)}"` : `data-bb-block="${esc(block.id)}"`}>
+        <div class="bb-block-head"><span>⚠ Unknown block (${esc(block.type)}) — preserved, omitted from export</span>
+        ${actions}</div></div>`;
     }
     const fields = def.fields.map(field => {
-      if (field.type === 'list') return listHTML(block, field, block.data[field.key] || [], field.key);
-      return fieldHTML(block, field, block.data[field.key], field.key);
+      if (field.type === 'blocks') return childrenHTML(block);
+      if (field.type === 'list') return listHTML(block, field, block.data[field.key] || [], prefix + field.key);
+      return fieldHTML(block, field, block.data[field.key], prefix + field.key);
     }).join('');
     const extra = block.type === 'receipt'
-      ? `<div class="bb-receipt-total">Total: <strong>${esc(Core().formatMoney(Core().receiptTotals(block.data).totalCents, String(block.data.currency ?? '$')))}</strong></div>` : '';
-    return `<div class="bb-block" data-bb-block="${esc(block.id)}">
+      ? `<div class="bb-receipt-total" data-bb-receipt-total="${esc(prefix.replace(/\.$/, ''))}">Total: <strong>${esc(Core().formatMoney(Core().receiptTotals(block.data).totalCents, String(block.data.currency ?? '$')))}</strong></div>` : '';
+    const labelInput = isChild
+      ? `<input class="bb-block-label" type="text" data-bb-child-label="${childIndex}" value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">`
+      : `<input class="bb-block-label" type="text" data-bb-block-label value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">`;
+    return `<div class="bb-block${isChild ? ' bb-block--child' : ''}" ${isChild ? `data-bb-child-block="${esc(block.id)}"` : `data-bb-block="${esc(block.id)}"`}>
       <div class="bb-block-head">
-        <span class="bb-drag" draggable="true" data-bb-drag="${esc(block.id)}" title="Drag to reorder">⠿</span>
+        ${isChild ? '' : `<span class="bb-drag" draggable="true" data-bb-drag="${esc(block.id)}" title="Drag to reorder">⠿</span>`}
         ${collapseBtn('block:' + block.id)}
         <span class="bb-block-name">${index + 1}. ${esc(def.name)}${block.label ? ` - &quot;${esc(block.label)}&quot;` : ''}</span>
-        <input class="bb-block-label" type="text" data-bb-block-label value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">
-        <span class="bb-block-actions">
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="-1" title="Move up">↑</button>
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="1" title="Move down">↓</button>
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-duplicate title="Duplicate block">⧉</button>
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-delete title="Delete block">✕</button>
-        </span>
+        ${labelInput}
+        ${actions}
       </div>
-      ${collapsed.has('block:' + block.id) ? '' : `<div class="bb-block-body">${fields}${extra}${overridesHTML(block)}</div>`}
+      ${collapsed.has('block:' + block.id) ? '' : `<div class="bb-block-body">${fields}${extra}${overridesHTML(block, childIndex)}</div>`}
     </div>`;
   }
 
@@ -674,16 +704,22 @@
     // Chat: deleting/renaming speakers is handled by list ops; here a
     // speaker removal through list delete is guarded in item delete.
     applyOp({ kind: 'updateBlock', id: blockId, patch: data }, false);
-    if (block.type === 'receipt') {
+    if (block.type === 'receipt' || /^children\.\d+\./.test(path)) {
       // Update the total in place; re-rendering blocks here would destroy
       // the focused input on every keystroke.
       const updated = state.draft.blocks.find(b => b.id === blockId);
       const blockEl = root && [...root.querySelectorAll('[data-bb-block]')].find(el => el.dataset.bbBlock === blockId);
-      const totalEl = blockEl && blockEl.querySelector('.bb-receipt-total strong');
-      if (updated && totalEl) {
+      const m = path.match(/^(children\.\d+)\./);
+      const totalWrap = blockEl && [...blockEl.querySelectorAll('[data-bb-receipt-total]')]
+        .find(el => el.dataset.bbReceiptTotal === (m ? m[1] : ''));
+      const totalEl = totalWrap && totalWrap.querySelector('strong');
+      const receiptBlock = m
+        ? updated && (updated.data.children || [])[Number(m[1].split('.')[1])]
+        : updated;
+      if (receiptBlock && receiptBlock.type === 'receipt' && totalEl) {
         totalEl.textContent = Core().formatMoney(
-          Core().receiptTotals(updated.data).totalCents,
-          String(updated.data.currency ?? '$'));
+          Core().receiptTotals(receiptBlock.data).totalCents,
+          String(receiptBlock.data.currency ?? '$'));
       }
     }
   }
@@ -704,7 +740,7 @@
         return;
       }
       if (t.closest('[data-bb-collapse-all]')) {
-        state.draft.blocks.forEach(b => collapsed.add('block:' + b.id));
+        Core().flattenBlocks(state.draft.blocks).forEach(b => collapsed.add('block:' + b.id));
         renderBlocks();
         return;
       }
@@ -762,6 +798,76 @@
         return;
       }
 
+      // Section child actions: all edits patch the section's children
+      // through updateBlock, so validation/operations stay central.
+      const sectionChildren = () => {
+        const section = state.draft.blocks.find(b => b.id === blockId);
+        return { section, children: Core().clone(section.data.children || []) };
+      };
+      const patchChildren = (children) =>
+        applyOp({ kind: 'updateBlock', id: blockId, patch: { children } });
+      const childAdd = t.closest('[data-bb-child-add]');
+      if (childAdd) {
+        const { children } = sectionChildren();
+        children.push(Core().newBlock(childAdd.dataset.bbChildAdd));
+        patchChildren(children);
+        return;
+      }
+      const childMove = t.closest('[data-bb-child-move]');
+      if (childMove) {
+        const [ci, dir] = childMove.dataset.bbChildMove.split(':').map(Number);
+        const { children } = sectionChildren();
+        const to = ci + dir;
+        if (to < 0 || to >= children.length) return;
+        [children[ci], children[to]] = [children[to], children[ci]];
+        patchChildren(children);
+        return;
+      }
+      const childDup = t.closest('[data-bb-child-dup]');
+      if (childDup) {
+        const ci = Number(childDup.dataset.bbChildDup);
+        const { children } = sectionChildren();
+        const orig = children[ci];
+        const copy = Core().clone(orig);
+        const refresh = (v) => {
+          if (Array.isArray(v)) v.forEach(refresh);
+          else if (v && typeof v === 'object') {
+            if (v.id) v.id = Core().generateId();
+            Object.values(v).forEach(refresh);
+          }
+        };
+        refresh(copy);
+        if (copy.type === 'chat_thread') {
+          const idMap = new Map((orig.data.speakers || []).map((sp, si) =>
+            [sp.id, copy.data.speakers[si] && copy.data.speakers[si].id]));
+          (copy.data.messages || []).forEach(m => { if (idMap.has(m.speakerId)) m.speakerId = idMap.get(m.speakerId); });
+        }
+        children.splice(ci + 1, 0, copy);
+        patchChildren(children);
+        return;
+      }
+      const childDel = t.closest('[data-bb-child-del]');
+      if (childDel) {
+        const ci = Number(childDel.dataset.bbChildDel);
+        const snapshot = Core().clone(state.draft);
+        const { children } = sectionChildren();
+        const name = Core().BLOCK_TYPES[children[ci].type]?.name || children[ci].type;
+        children.splice(ci, 1);
+        if (patchChildren(children)) showUndo(`Deleted ${name} from section.`, snapshot);
+        return;
+      }
+      const childOverrideReset = t.closest('[data-bb-child-override-reset]');
+      if (childOverrideReset) {
+        const [ci, token] = childOverrideReset.dataset.bbChildOverrideReset.split(':');
+        const { children } = sectionChildren();
+        if (children[Number(ci)]) {
+          children[Number(ci)].overrides = children[Number(ci)].overrides || {};
+          delete children[Number(ci)].overrides[token];
+          patchChildren(children);
+        }
+        return;
+      }
+
       // Repeatable-item actions. Path like "cards.0" or "items.1.readouts.0".
       const itemAction = (attr) => t.closest(`[data-bb-item-${attr}]`);
       const addItem = itemAction('add');
@@ -811,9 +917,13 @@
           applyOp({ kind: 'updateBlock', id: blockId, patch: data });
         } else if (action === 'del') {
           // Guard: a chat speaker with messages cannot be deleted.
-          if (block.type === 'chat_thread' && listPath === 'speakers') {
+          const chatData = block.type === 'chat_thread' && listPath === 'speakers' ? block.data
+            : (() => { const cm = listPath.match(/^children\.(\d+)\.speakers$/);
+                const child = cm && block.type === 'section' ? (block.data.children || [])[Number(cm[1])] : null;
+                return child && child.type === 'chat_thread' ? child.data : null; })();
+          if (chatData) {
             const speaker = list[index];
-            const used = (block.data.messages || []).some(m => m.speakerId === speaker.id);
+            const used = (chatData.messages || []).some(m => m.speakerId === speaker.id);
             if (used) { toast('That speaker has messages. Reassign or delete those messages first.', 'error'); return; }
           }
           const snapshot = Core().clone(state.draft);
@@ -841,6 +951,16 @@
       const blockEl = t.closest('[data-bb-block]');
       if (!blockEl) return;
       const blockId = blockEl.dataset.bbBlock;
+      if (t.dataset.bbChildOverride) {
+        const [ci, token] = t.dataset.bbChildOverride.split(':');
+        const section = state.draft.blocks.find(b => b.id === blockId);
+        const children = Core().clone(section.data.children || []);
+        if (children[Number(ci)]) {
+          children[Number(ci)].overrides = { ...(children[Number(ci)].overrides || {}), [token]: t.value.toUpperCase() };
+          applyOp({ kind: 'updateBlock', id: blockId, patch: { children } }, false);
+        }
+        return;
+      }
       if (t.dataset.bbOverride) {
         applyOp({ kind: 'setOverride', id: blockId, token: t.dataset.bbOverride, value: t.value.toUpperCase() }, false);
         return;
@@ -852,6 +972,21 @@
     });
 
     root.addEventListener('change', (e) => {
+      const childLabel = e.target.closest && e.target.closest('[data-bb-child-label]');
+      if (childLabel) {
+        const sectionEl = childLabel.closest('[data-bb-block]');
+        const section = sectionEl && state.draft.blocks.find(b => b.id === sectionEl.dataset.bbBlock);
+        if (section) {
+          const children = Core().clone(section.data.children || []);
+          const ci = Number(childLabel.dataset.bbChildLabel);
+          if (children[ci]) {
+            const label = childLabel.value.trim().slice(0, 80);
+            if (label) children[ci].label = label; else delete children[ci].label;
+            applyOp({ kind: 'updateBlock', id: section.id, patch: { children } });
+          }
+        }
+        return;
+      }
       const labelInput = e.target.closest && e.target.closest('[data-bb-block-label]');
       if (labelInput) {
         const blockEl = labelInput.closest('[data-bb-block]');
@@ -893,6 +1028,11 @@
   }
 
   function findListField(block, path) {
+    const childMatch = path.match(/^children\.(\d+)\.(.+)$/);
+    if (childMatch && block.type === 'section') {
+      const child = (block.data.children || [])[Number(childMatch[1])];
+      if (child) return findListField(child, childMatch[2]);
+    }
     const def = Core().BLOCK_TYPES[block.type];
     const parts = path.split('.').filter(p => isNaN(Number(p)));
     let fields = def.fields;
