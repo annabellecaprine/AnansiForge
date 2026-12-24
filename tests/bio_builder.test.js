@@ -80,7 +80,7 @@ function sampleDraft() {
 
 test('registry contains the block menu in order', () => {
   assert.deepStrictEqual(Core.BLOCK_ORDER,
-    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'ornament_divider', 'section']);
+    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'ornament_divider', 'section', 'phone']);
   for (const type of Core.BLOCK_ORDER) {
     const def = Core.BLOCK_TYPES[type];
     assert.ok(def.name && def.description && def.fields.length && def.defaults && def.render, type);
@@ -94,14 +94,18 @@ test('block menu groups every block exactly once, in menu order', () => {
   assert.deepStrictEqual(groups[0].types,
     ['section', 'text_panel', 'foldout', 'gallery', 'nested_selector', 'image_exhibit', 'divider', 'ornament_divider']);
   assert.deepStrictEqual(groups[1].types,
-    ['chat_thread', 'letter', 'alert_banner', 'pull_quote', 'stat_meters', 'intake_slip', 'receipt', 'inventory', 'tracklist', 'redacted_doc']);
+    ['chat_thread', 'letter', 'alert_banner', 'pull_quote', 'stat_meters', 'intake_slip', 'receipt', 'inventory', 'tracklist', 'redacted_doc', 'phone']);
   const grouped = groups.flatMap(g => g.types);
   assert.deepStrictEqual([...grouped].sort(), [...Core.BLOCK_ORDER].sort(),
     'every registered block in exactly one menu group');
   // Section-child menu: same grouping, section itself excluded.
   const childGroups = Core.menuBlockGroups(['section']);
   assert.ok(!childGroups.flatMap(g => g.types).includes('section'));
+  assert.ok(childGroups.flatMap(g => g.types).includes('phone'), 'phone may sit in a section');
   assert.strictEqual(childGroups[0].types[0], 'text_panel');
+  const appGroups = Core.menuBlockGroups(['phone']);
+  assert.ok(!appGroups.flatMap(g => g.types).includes('phone'), 'no phone in a phone app');
+  assert.ok(appGroups.flatMap(g => g.types).includes('section'), 'section may sit in an app');
 });
 
 test('golden render of a full sample bio', () => {
@@ -614,4 +618,88 @@ test('ornament divider: mirroring, pair swaps, caps, presets, palette render', (
   assert.ok(Core.renderDraft(sectioned).includes('🧭'));
 });
 
-console.log(`\n${passed} tests passed.`);
+test('phone artifact: chrome, exclusive apps, scroll pane, nesting, caps', () => {
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'phone', label: 'Reina phone', data: {
+    time: '11:45', place: 'Friday · Tokyo', owner: 'Reina’s phone',
+    photoUrl: 'placeholder:reina-portrait', photoAlt: 'Reina in a pink cardigan',
+    apps: [
+      { icon: '✉✉', name: 'Messages', badge: 'Draft · You ♡', color: '#338C72', children: [
+        { type: 'chat_thread', data: { channel: '', speakers: [{ id: 'sp1', name: 'Reina', accent: '#C0506B' }],
+          messages: [{ id: 'm1', speakerId: 'sp1', text: 'oh good' }] } },
+        { type: 'foldout', data: { label: 'Earlier', body: 'Excavation depth.' } } ] },
+      { icon: '✎', name: 'Diary', badge: '11:45 pm', color: 'not-a-color', children: [
+        { type: 'section', data: { heading: 'Entries', children: [
+          { type: 'text_panel', data: { heading: 'Unsent', body: 'Draft **again**.' } } ] } } ] },
+      { icon: '❀', name: 'Photos', badge: '5 photos', color: '#7A5AA8', children: [] }
+    ] } });
+  const phone = draft.blocks[0];
+  assert.strictEqual(phone.data.apps.length, 3);
+  assert.strictEqual(phone.data.apps[0].icon, '✉', 'icon truncated to one glyph');
+  assert.strictEqual(phone.data.apps[1].color, '#B07A3C', 'bad icon color falls back');
+  assert.ok(phone.data.apps.every(a => a.id), 'app ids assigned');
+  assert.ok(phone.data.apps[0].children.every(c => c.id), 'app child ids assigned');
+  const html = Core.renderDraft(draft);
+  assert.ok(html.includes('Reina’s phone') && html.includes('Friday · Tokyo'));
+  assert.ok(html.includes('Draft · You ♡') && html.includes('oh good'));
+  assert.ok(html.includes('Unsent'), 'section inside app renders');
+  assert.ok(html.includes('placeholder-portrait.svg'), 'photo placeholder renders');
+  const groups = [...html.matchAll(/<details name="(bb-phone-[^"]+)"/g)].map(m => m[1]);
+  assert.strictEqual(groups.length, 3, 'one details per app');
+  assert.ok(groups.every(g => g === groups[0]), 'apps share one exclusive group');
+  assert.ok(html.includes('overflow-y:auto'), 'internal scroll pane');
+  assert.ok(!html.includes('scroll-snap'), 'no scroll-snap (fought the reader in prototype)');
+  // A second phone gets a different exclusive group.
+  const two = Core.applyOperation(draft, { kind: 'duplicateBlock', id: phone.id });
+  const allGroups = [...Core.renderDraft(two).matchAll(/<details name="(bb-phone-[^"]+)"/g)].map(m => m[1]);
+  assert.strictEqual(new Set(allGroups).size, 2, 'duplicate phone has its own group');
+  // Duplicate remaps chat speakers inside apps.
+  const copy = two.blocks[1];
+  assert.strictEqual(copy.data.apps[0].children[0].data.messages[0].speakerId,
+    copy.data.apps[0].children[0].data.speakers[0].id);
+  assert.notStrictEqual(copy.data.apps[0].children[0].id, phone.data.apps[0].children[0].id);
+  // Warnings: empty app + unresolved photo placeholder.
+  const warnings = Core.collectWarnings(draft);
+  assert.ok(warnings.some(w => w.kind === 'empty-app' && w.message.includes('Photos')));
+  assert.ok(warnings.some(w => w.kind === 'placeholder' && w.message.includes('Reina')));
+  // No phone in a phone; child validation recurses into apps.
+  assert.throws(() => Core.applyOperation(draft, { kind: 'updateBlock', id: phone.id,
+    patch: { apps: [{ icon: '📱', name: 'Meta', badge: '', color: '#333333',
+      children: [{ type: 'phone', data: { apps: [] } }] }] } }),
+    /cannot contain another phone/);
+  assert.throws(() => Core.applyOperation(draft, { kind: 'updateBlock', id: phone.id,
+    patch: { apps: [{ icon: '✉', name: 'Messages', badge: '', color: '#338C72',
+      children: [{ type: 'text_panel', data: { imageUrl: 'javascript:alert(1)' } }] }] } }),
+    /http\(s\) URL/);
+  // App cap: normalization trims to 8.
+  const many = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type: 'phone', data: {
+    apps: Array.from({ length: 12 }, (_, i) => ({ icon: '▣', name: 'App ' + i, badge: '', color: '#333333', children: [] })) } });
+  assert.strictEqual(many.blocks[0].data.apps.length, Core.PHONE_MAX_APPS);
+  // Phone inside a section renders; flatten sees through both.
+  const inSection = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type: 'section', data: {
+    heading: 'Device', children: [{ type: 'phone', data: { owner: 'Pocket', apps: [
+      { icon: '✉', name: 'Messages', badge: '', color: '#338C72', children: [
+        { type: 'text_panel', data: { body: 'Inside.' } } ] } ] } }] } });
+  assert.ok(Core.renderDraft(inSection).includes('Inside.'));
+  assert.deepStrictEqual(Core.flattenBlocks(inSection.blocks).map(b => b.type),
+    ['section', 'phone', 'text_panel']);
+  // Assistant proposal: phone with app children, ids freshened, diff sees children.
+  const { draft: proposed, diff } = Core.applyProposal(Core.emptyDraft(), [
+    { kind: 'addBlock', type: 'phone', tempId: 'tmp1', label: 'Her phone', data: {
+      time: '23:45', owner: 'Her phone', photoUrl: 'placeholder:owner-portrait', photoAlt: 'Owner',
+      apps: [{ id: 'app1', icon: '✉', name: 'Messages', badge: 'Draft', color: '#338C72', children: [
+        { id: 'model-child', type: 'chat_thread', data: { speakers: [{ id: 's1', name: 'Her', accent: '#C0506B' }],
+          messages: [{ id: 'mm1', speakerId: 's1', text: 'awake?' }] } } ] }] } }
+  ]);
+  assert.notStrictEqual(proposed.blocks[0].data.apps[0].children[0].id, 'model-child');
+  assert.ok(diff.added.some(n => n.includes('Phone')) && diff.added.some(n => n.includes('Chat Thread')));
+  assert.ok(Core.renderDraft(proposed).includes('awake?'));
+  // Assistant rules present in registry description.
+  const desc = Core.BLOCK_TYPES.phone.description;
+  for (const phrase of ['discovery artifact', '3–6 apps', 'teasing badge', 'One phone per bio', 'never a phone inside a phone']) {
+    assert.ok(desc.includes(phrase), 'description carries rule: ' + phrase);
+  }
+});
+
+console.log(`
+${passed} tests passed.`);

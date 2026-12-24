@@ -947,6 +947,100 @@
     }
   });
 
+
+  // ─── Phone artifact ───────────────────────────────────────────────────
+  // A device-frame container: chrome (status bar, clock widget) plus
+  // apps, each an exclusive-accordion row holding ordinary blocks in a
+  // fixed-height internal scroll pane. Verified on JanitorAI via a
+  // hand-built prototype (Dec 24, 2026): exclusive details groups,
+  // internal scroll, and nesting all hold. Free scroll only — mandatory
+  // scroll-snap fought the reader with continuous content, so no snap.
+  const PHONE_MAX_APPS = 8;
+  const PHONE_ICON_COLORS = ['#338C72', '#B07A3C', '#7A5AA8', '#C0506B', '#4A7AB5', '#5A8A4A', '#B55A8A', '#7A7A8A'];
+
+  function phoneAppDefaults(i) {
+    const seeds = [
+      { icon: '✉', name: 'Messages', badge: '' },
+      { icon: '✎', name: 'Diary', badge: '' },
+      { icon: '❀', name: 'Photos', badge: '' }
+    ];
+    const seed = seeds[i] || { icon: '▣', name: 'App', badge: '' };
+    return { ...seed, color: PHONE_ICON_COLORS[i % PHONE_ICON_COLORS.length], children: [] };
+  }
+
+  // Normalize phone data in place: apps capped, one-glyph icons,
+  // sane name/badge lengths, valid icon colors, app children
+  // normalized recursively (ids assigned, nested blocks valid).
+  function normalizePhoneData(data) {
+    data.time = String(data.time || '11:45').slice(0, 12);
+    data.place = String(data.place || '').slice(0, 60);
+    data.owner = String(data.owner || '').slice(0, 60);
+    const apps = Array.isArray(data.apps) ? data.apps : [];
+    data.apps = apps.slice(0, PHONE_MAX_APPS).map((app, i) => {
+      const a = { ...phoneAppDefaults(i), ...(app || {}) };
+      a.id = a.id || generateId();
+      a.icon = parseGlyphs(a.icon)[0] || '▣';
+      a.name = String(a.name || 'App').slice(0, 40);
+      a.badge = String(a.badge || '').slice(0, 60);
+      a.color = normalizeColor(a.color, PHONE_ICON_COLORS[i % PHONE_ICON_COLORS.length]);
+      a.children = (Array.isArray(a.children) ? a.children : []).map(child => normalizeBlock({
+        overrides: {}, ...child, id: child.id || generateId(), data: child.data || {}
+      }));
+      return a;
+    });
+    return data;
+  }
+
+  registerBlock({
+    type: 'phone', name: 'Phone', thumbnail: '📱', menuGroup: 'artifacts', menuOrder: 11,
+    description: 'A phone artifact: device chrome (status bar, clock widget, optional photo) over apps, each app an exclusive-accordion row (icon, name, teasing badge) holding ordinary blocks in an internal scroll pane. Opening one app closes the others; readers excavate the character by tapping. Use it when the character\'s inner life is the point — a discovery artifact, not a container for the whole bio. 3–6 apps (hard cap 8); each app earns its row with a badge that teases ("Draft · You ♡", "16 chats", "11:45 pm"). Do not duplicate the bio\'s main content inside it. Apps contain existing blocks: Messages -> chat_thread, Photos -> gallery, Diary -> text_panel/foldout entries, Calendar -> foldouts; nested foldouts inside apps create excavation depth. One phone per bio, and not every bot needs one — restraint. Chrome colors derive from the bio palette; per-app icon colors are the only free colors. A phone may sit inside a section and sections may sit inside apps, but never a phone inside a phone. Photo is URL-only: placeholder:<slug> or asset:<slug>, never a real URL.',
+    fields: [
+      { key: 'time', type: 'text', label: 'Clock time', purpose: 'Status-bar and widget clock, e.g. 11:45. The moment the phone is frozen at.' },
+      { key: 'place', type: 'text', label: 'Place / date line', purpose: 'Small uppercase line under the clock, e.g. Friday · Tokyo.' },
+      { key: 'owner', type: 'text', label: 'Owner label', purpose: 'Whose phone this is, e.g. Reina’s phone. Italic under the place line.' },
+      ...imageFields('photo'),
+      { key: 'apps', type: 'list', label: 'Apps', purpose: '3–6 apps (cap 8). Each app: one-glyph icon, name, teasing badge, icon color, and child blocks.',
+        itemDefaults: () => phoneAppDefaults(3),
+        itemFields: [
+          { key: 'icon', type: 'text', label: 'Icon glyph', purpose: 'Exactly one glyph, e.g. ✉ ✎ ❀. Extra glyphs are truncated.' },
+          { key: 'name', type: 'text', label: 'App name', purpose: 'Messages, Diary, Photos, Calendar…' },
+          { key: 'badge', type: 'text', label: 'Badge', purpose: 'Teasing right-side text: "Draft · You ♡", "16 chats", "5 photos".' },
+          { key: 'color', type: 'color', label: 'Icon color', purpose: 'App icon tile color.' },
+          { key: 'children', type: 'blocks', label: 'Blocks in this app', purpose: 'Array of ordinary block objects {"type":"...","label":"...","data":{...}} rendered in the app scroll pane. No phone inside a phone.' }
+        ] }
+    ],
+    defaults: () => ({
+      time: '11:45', place: '', owner: '',
+      photoUrl: '', photoAlt: '', photoDecorative: false,
+      apps: [0, 1, 2].map(i => ({ id: generateId(), ...phoneAppDefaults(i) }))
+    }),
+    render(block, palette) {
+      const d = normalizePhoneData(clone(block.data || {}));
+      const p = palette;
+      // Exclusive group unique per phone instance: block ids are unique
+      // per draft (duplicates regenerate), so two phones never share
+      // an accordion, and the bb-phone- prefix can't collide with
+      // section/foldout bb-g- groups.
+      const groupName = `bb-phone-${hashString(block.id || JSON.stringify(d))}`;
+      const photo = imageHtml(d.photoUrl, d.photoAlt, d.photoDecorative,
+        'display:block;width:100%;height:128px;border-radius:12px;object-fit:cover;object-position:center 30%', 'portrait');
+      const header = `<div style="display:flex;gap:12px;align-items:center;margin:0 8px 8px;padding:14px;background:linear-gradient(150deg,${p.panel},${p.background});border:1px solid ${p.accent}44;border-radius:16px"><div style="flex:1;min-width:0"><div style="font:38px Georgia,serif;line-height:1">${esc(d.time)}</div>${d.place ? `<div style="font:bold 10px/1.45 Arial,sans-serif;letter-spacing:1.3px;text-transform:uppercase">${esc(d.place)}</div>` : ''}${d.owner ? `<div style="font:italic 14px Georgia,serif;margin-top:10px;color:${p.accent}">${esc(d.owner)}</div>` : ''}</div>${photo ? `<div style="width:43%;max-width:103px;flex:none">${photo}</div>` : ''}</div>`;
+      const apps = d.apps.map(app => {
+        const inner = (app.children || []).map(child => {
+          const def = BLOCK_TYPES[child.type];
+          if (!def || child.type === 'phone') return ''; // unknown/phone-in-phone: omitted, warned elsewhere
+          return def.render(child, resolvePalette(p, child));
+        }).filter(Boolean).join('<div style="height:10px"></div>');
+        const pane = inner ||
+          `<div style="font:italic 13px Georgia,serif;opacity:.7;padding:6px 2px">Nothing here yet.</div>`;
+        return `<details name="${groupName}" style="background:${p.panel}"><summary style="list-style:none;cursor:pointer;padding:0 13px;height:54px;display:flex;align-items:center;gap:10px;border-bottom:1px solid ${p.accent}22"><span style="background:${app.color};color:#fff;font:20px/34px Arial,sans-serif;width:34px;text-align:center;border-radius:11px;flex:none">${esc(app.icon)}</span><b style="flex:1;min-width:0;font:bold 14px Arial,sans-serif;overflow-wrap:anywhere">${esc(app.name)}</b>${app.badge ? `<span style="font:11px Arial,sans-serif;color:${p.accent};text-align:right">${esc(app.badge)}</span>` : ''}<span style="color:${p.accent};font:19px Georgia,serif">↕</span></summary><div style="height:340px;overflow-y:auto;overflow-x:hidden;background:${p.background};padding:10px;scrollbar-width:thin;scrollbar-color:${p.accent} ${p.background}">${pane}</div></details>`;
+      }).join('');
+      const emptyApps = d.apps.length ? '' :
+        `<div style="padding:16px 13px;font:italic 13px Georgia,serif;opacity:.7">No apps yet.</div>`;
+      return `<div style="box-sizing:border-box;width:100%;max-width:360px;margin:12px auto;background:linear-gradient(${p.panel},${p.background});border:5px solid ${p.background};border-radius:32px;overflow:hidden;color:${p.text};box-shadow:${p.accent} 0 0 0 2px,rgba(0,0,0,.35) 0 10px 24px;font-family:Arial,sans-serif;overflow-wrap:anywhere"><div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;font:bold 11px Arial,sans-serif"><span>${esc(d.time)}</span><span style="background:${p.background};border-radius:10px;width:61px;height:15px"></span><span>▂▄▆ ▰</span></div>${header}${apps}${emptyApps}<div style="text-align:center;padding:10px;font:11px Arial,sans-serif;opacity:.75">Tap the app title to return home<div style="width:110px;height:4px;border-radius:2px;background:${p.text}55;margin:7px auto 0"></div></div></div>`;
+    }
+  });
+
   // ─── Draft construction & operations ────────────────────────────────────
   // Every edit — UI or future AI proposal — goes through applyOperation,
   // which validates and returns a new draft. Invalid operations throw
@@ -1002,16 +1096,25 @@
         }));
       }
     }
+    if (block.type === 'phone') normalizePhoneData(block.data);
     return block;
   }
 
-  // All blocks in a draft, section children included (parent first).
+  // All blocks in a draft, container children included (parent first):
+  // section children, and phone app children (which may themselves be
+  // sections holding more blocks).
   function flattenBlocks(blocks) {
     const out = [];
     for (const block of blocks || []) {
       out.push(block);
-      if (block.type === 'section' && block.data && Array.isArray(block.data.children)) {
+      if (!block.data) continue;
+      if (block.type === 'section' && Array.isArray(block.data.children)) {
         out.push(...flattenBlocks(block.data.children));
+      }
+      if (block.type === 'phone' && Array.isArray(block.data.apps)) {
+        for (const app of block.data.apps) {
+          if (app && Array.isArray(app.children)) out.push(...flattenBlocks(app.children));
+        }
       }
     }
     return out;
@@ -1084,6 +1187,35 @@
           return;
         }
         errors.push(...validateBlock(child, `${pathPrefix}children[${ci}].`));
+      });
+    }
+    // Phone apps validate recursively; no phone in a phone. Sections
+    // inside apps are fine, as is a phone inside a section.
+    if (block.type === 'phone') {
+      const apps = block.data.apps;
+      if (apps !== undefined && !Array.isArray(apps)) {
+        errors.push({ path: pathPrefix + 'apps', message: 'Phone apps must be a list.' });
+      }
+      if (Array.isArray(apps) && apps.length > PHONE_MAX_APPS) {
+        errors.push({ path: pathPrefix + 'apps', message: `A phone holds at most ${PHONE_MAX_APPS} apps.` });
+      }
+      (Array.isArray(apps) ? apps : []).forEach((app, ai) => {
+        const children = app && app.children;
+        if (children !== undefined && !Array.isArray(children)) {
+          errors.push({ path: `${pathPrefix}apps[${ai}].children`, message: 'App children must be a list of blocks.' });
+          return;
+        }
+        (Array.isArray(children) ? children : []).forEach((child, ci) => {
+          if (!child || typeof child !== 'object' || !child.type) {
+            errors.push({ path: `${pathPrefix}apps[${ai}].children[${ci}]`, message: 'App child must be a block object with a type.' });
+            return;
+          }
+          if (child.type === 'phone') {
+            errors.push({ path: `${pathPrefix}apps[${ai}].children[${ci}]`, message: 'A phone cannot contain another phone.' });
+            return;
+          }
+          errors.push(...validateBlock(child, `${pathPrefix}apps[${ai}].children[${ci}].`));
+        });
       });
     }
     // Foldout group rule: at most one default-open per group (checked at draft level).
@@ -1195,6 +1327,12 @@
           const oc = (orig.data && orig.data.children) || [];
           const dc = (dup.data && dup.data.children) || [];
           dc.forEach((child, ci) => remapChat(oc[ci], child));
+          const oa = (orig.data && orig.data.apps) || [];
+          const da = (dup.data && dup.data.apps) || [];
+          da.forEach((app, ai) => {
+            const oac = (oa[ai] && oa[ai].children) || [];
+            ((app && app.children) || []).forEach((child, ci) => remapChat(oac[ci], child));
+          });
         };
         remapChat(next.blocks[i], copy);
         // A duplicated default-open grouped foldout/section would break
@@ -1304,6 +1442,20 @@
             warnings.push({ kind: 'empty-section', message: `${label} has no blocks inside it.` });
           }
           walkBlocks(d.children, ` in ${label}`);
+          continue;
+        }
+        if (block.type === 'phone') {
+          const label = d.owner ? `Phone "${d.owner}"` : 'Phone';
+          checkImage(d.photoUrl, d.photoAlt, d.photoDecorative, label + where);
+          if (!(d.apps || []).length) {
+            warnings.push({ kind: 'empty-phone', message: `${label} has no apps.` });
+          }
+          (d.apps || []).forEach(app => {
+            if (!((app && app.children) || []).length) {
+              warnings.push({ kind: 'empty-app', message: `${label} app "${(app && app.name) || 'App'}" has no blocks inside it.` });
+            }
+            walkBlocks(app && app.children, ` in ${label} app "${(app && app.name) || 'App'}"`);
+          });
           continue;
         }
         if (block.type === 'text_panel' || block.type === 'image_exhibit') checkImage(d.imageUrl, d.imageAlt, d.imageDecorative, def.name + where);
@@ -1490,15 +1642,26 @@
       } else if (op.id && tempIds.has(String(op.id))) {
         op = { ...op, id: tempIds.get(String(op.id)) };
       }
-      // Section children get fresh ids: no operation can target a child
-      // directly, and model-supplied child ids could collide.
+      // Container children get fresh ids: no operation can target a
+      // child directly, and model-supplied child ids could collide.
+      // Covers section children and phone app children, recursively.
       const freshChildIds = (blocks) => (blocks || []).forEach(b => {
-        if (b && b.data && Array.isArray(b.data.children)) {
+        if (!b || !b.data) return;
+        if (Array.isArray(b.data.children)) {
           b.data.children = b.data.children.map(c => ({ ...c, id: generateId() }));
+          freshChildIds(b.data.children);
+        }
+        if (Array.isArray(b.data.apps)) {
+          b.data.apps.forEach(app => {
+            if (app && Array.isArray(app.children)) {
+              app.children = app.children.map(c => ({ ...c, id: generateId() }));
+              freshChildIds(app.children);
+            }
+          });
         }
       });
-      if (op.data && Array.isArray(op.data.children)) { op = clone(op); freshChildIds([op]); }
-      if (op.patch && Array.isArray(op.patch.children)) { op = clone(op); freshChildIds([{ data: op.patch }]); }
+      if (op.data && (Array.isArray(op.data.children) || Array.isArray(op.data.apps))) { op = clone(op); freshChildIds([{ data: op.data }]); }
+      if (op.patch && (Array.isArray(op.patch.children) || Array.isArray(op.patch.apps))) { op = clone(op); freshChildIds([{ data: op.patch }]); }
       if (op.kind === 'replaceDraft' && op.draft && Array.isArray(op.draft.blocks)) {
         op = clone(op);
         const seen = new Set();
@@ -1527,9 +1690,18 @@
     const beforeById = new Map(beforeFlat.map(b => [b.id, b]));
     const afterById = new Map(afterFlat.map(b => [b.id, b]));
     const comparable = (b) => {
-      if (b.type !== 'section') return JSON.stringify(b);
-      const { children, ...rest } = b.data || {};
-      return JSON.stringify({ ...b, data: rest });
+      if (b.type === 'section') {
+        const { children, ...rest } = b.data || {};
+        return JSON.stringify({ ...b, data: rest });
+      }
+      if (b.type === 'phone') {
+        // App children are flattened and compared individually; the
+        // phone itself compares on chrome + app rows.
+        const data = clone(b.data || {});
+        (data.apps || []).forEach(app => { if (app) delete app.children; });
+        return JSON.stringify({ ...b, data });
+      }
+      return JSON.stringify(b);
     };
     const added = [], removed = [], edited = [];
     for (const b of afterFlat) {
@@ -1591,7 +1763,7 @@
     return {
       added, removed, edited, paletteChanges, lines,
       warnings: [...completeness, ...contrastWarnings(after.palette),
-        ...collectWarnings(after).filter(w => w.kind === 'placeholder' || w.kind === 'empty-section' || w.kind === 'asset')]
+        ...collectWarnings(after).filter(w => w.kind === 'placeholder' || w.kind === 'empty-section' || w.kind === 'empty-phone' || w.kind === 'empty-app' || w.kind === 'asset')]
     };
   }
 
@@ -1648,6 +1820,8 @@
     parseGlyphs,
     mirrorMotif,
     normalizeOrnamentData,
+    normalizePhoneData,
+    PHONE_MAX_APPS,
     parseMoneyToCents,
     formatMoney
   };

@@ -240,13 +240,13 @@
   // Two-group "Add a block" menu: Structure (scaffolding) first,
   // Artifacts (in-fiction objects) second. addAttr is data-bb-add at
   // the top level, data-bb-child-add inside a section.
-  function groupedBlockMenuHTML(addAttr, excludeTypes = []) {
+  function groupedBlockMenuHTML(addAttr, excludeTypes = [], extraAttr = '') {
     return Core().menuBlockGroups(excludeTypes).map(group => `
       <div class="bb-menu-group">
         <div class="bb-menu-group-name">${esc(group.name)}</div>
         <div class="bb-menu">${group.types.map(type => {
           const def = Core().BLOCK_TYPES[type];
-          return `<button class="bb-menu-item" ${addAttr}="${type}" title="${esc(def.description)}"><span class="bb-thumb">${esc(def.thumbnail)}</span>${esc(def.name)}</button>`;
+          return `<button class="bb-menu-item" ${addAttr}="${type}"${extraAttr} title="${esc(def.description)}"><span class="bb-thumb">${esc(def.thumbnail)}</span>${esc(def.name)}</button>`;
         }).join('')}</div>
       </div>`).join('');
   }
@@ -301,6 +301,7 @@
       const itemPath = `${path}.${i}`;
       const fields = (field.itemFields || []).map(sub => {
         if (sub.type === 'list') return listHTML(block, sub, item[sub.key] || [], `${itemPath}.${sub.key}`);
+        if (sub.type === 'blocks') return containerChildrenHTML(item[sub.key] || [], `${itemPath}.${sub.key}`, ['phone'], sub.label);
         return fieldHTML(block, sub, item[sub.key], `${itemPath}.${sub.key}`);
       }).join('');
       const itemKey = `item:${block.id}:${itemPath}`;
@@ -320,11 +321,11 @@
       <button class="mc-btn mc-btn-secondary mc-btn-sm" data-bb-item-add="${esc(path)}">+ Add</button></div>${rows}</div>`;
   }
 
-  function overridesHTML(block, childIndex = null) {
+  function overridesHTML(block, childRef = null) {
     const rows = Core().PALETTE_TOKENS.map(token => {
       const v = block.overrides && block.overrides[token];
-      const inputAttr = childIndex === null ? `data-bb-override="${token}"` : `data-bb-child-override="${childIndex}:${token}"`;
-      const resetAttr = childIndex === null ? `data-bb-override-reset="${token}"` : `data-bb-child-override-reset="${childIndex}:${token}"`;
+      const inputAttr = childRef === null ? `data-bb-override="${token}"` : `data-bb-child-override="${esc(childRef)}:${token}"`;
+      const resetAttr = childRef === null ? `data-bb-override-reset="${token}"` : `data-bb-child-override-reset="${esc(childRef)}:${token}"`;
       return `<label class="bb-override"><span>${token}</span>
         <input type="color" ${inputAttr} value="${esc(Core().normalizeColor(v || state.draft.palette[token], '#000000'))}">
         ${v ? `<button class="mc-btn mc-btn-ghost mc-btn-sm" ${resetAttr} title="Reset to inherit">inherit</button>` : '<span class="bb-hint">inherited</span>'}
@@ -333,14 +334,18 @@
     return `<details class="bb-overrides"><summary>Palette overrides</summary>${rows}</details>`;
   }
 
-  function childrenHTML(section) {
-    const kids = section.data.children || [];
-    const menu = groupedBlockMenuHTML('data-bb-child-add', ['section']);
+  // Container children editor, shared by sections and phone apps.
+  // childrenPath addresses the children array inside the top-level
+  // block's data ("children", "apps.0.children",
+  // "children.2.apps.1.children"); child refs are childrenPath + index.
+  function containerChildrenHTML(kids, childrenPath, excludeTypes, label) {
+    const menu = groupedBlockMenuHTML('data-bb-child-add', excludeTypes,
+      ` data-bb-child-container="${esc(childrenPath)}"`);
     return `<div class="bb-children">
-      <div class="bb-list-head"><span>Blocks in this section (${kids.length})</span></div>
-      ${kids.map((child, ci) => blockHTML(child, ci, `children.${ci}.`, ci)).join('') ||
-        '<div class="bb-hint">Empty section — add blocks below.</div>'}
-      <div class="bb-card-title" style="margin-top:10px">Add a block to this section</div>
+      <div class="bb-list-head"><span>${esc(label)} (${kids.length})</span></div>
+      ${kids.map((child, ci) => blockHTML(child, ci, `${childrenPath}.${ci}.`, `${childrenPath}.${ci}`)).join('') ||
+        '<div class="bb-hint">Empty — add blocks below.</div>'}
+      <div class="bb-card-title" style="margin-top:10px">Add a block</div>
       ${menu}
     </div>`;
   }
@@ -381,18 +386,19 @@
     </div>`;
   }
 
-  // prefix/childIndex set when rendering a block inside a section:
-  // field paths stay relative to the section's data, so edits flow
-  // through updateBlock on the section like any other field.
-  function blockHTML(block, index, prefix = '', childIndex = null) {
-    const isChild = childIndex !== null;
+  // prefix/childRef set when rendering a block inside a container
+  // (section or phone app): field paths stay relative to the top-level
+  // block's data, so edits flow through updateBlock like any field.
+  // childRef addresses the child ("children.2", "apps.0.children.1").
+  function blockHTML(block, index, prefix = '', childRef = null) {
+    const isChild = childRef !== null;
     const def = Core().BLOCK_TYPES[block.type];
     const actions = isChild
       ? `<span class="bb-block-actions">
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-move="${childIndex}:-1" title="Move up">↑</button>
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-move="${childIndex}:1" title="Move down">↓</button>
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-dup="${childIndex}" title="Duplicate block">⧉</button>
-          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-del="${childIndex}" title="Delete block">✕</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-move="${esc(childRef)}:-1" title="Move up">↑</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-move="${esc(childRef)}:1" title="Move down">↓</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-dup="${esc(childRef)}" title="Duplicate block">⧉</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-child-del="${esc(childRef)}" title="Delete block">✕</button>
         </span>`
       : `<span class="bb-block-actions">
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-move="-1" title="Move up">↑</button>
@@ -406,7 +412,10 @@
         ${actions}</div></div>`;
     }
     const fields = def.fields.map(field => {
-      if (field.type === 'blocks') return childrenHTML(block);
+      if (field.type === 'blocks') {
+        const exclude = block.type === 'section' ? ['section'] : ['phone'];
+        return containerChildrenHTML(block.data[field.key] || [], prefix + field.key, exclude, field.label);
+      }
       if (field.type === 'list') return listHTML(block, field, block.data[field.key] || [], prefix + field.key);
       return fieldHTML(block, field, block.data[field.key], prefix + field.key);
     }).join('');
@@ -414,7 +423,7 @@
       ? `<div class="bb-receipt-total" data-bb-receipt-total="${esc(prefix.replace(/\.$/, ''))}">Total: <strong>${esc(Core().formatMoney(Core().receiptTotals(block.data).totalCents, String(block.data.currency ?? '$')))}</strong></div>`
       : block.type === 'ornament_divider' ? ornamentPickerHTML(block, prefix) : '';
     const labelInput = isChild
-      ? `<input class="bb-block-label" type="text" data-bb-child-label="${childIndex}" value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">`
+      ? `<input class="bb-block-label" type="text" data-bb-child-label="${esc(childRef)}" value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">`
       : `<input class="bb-block-label" type="text" data-bb-block-label value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">`;
     return `<div class="bb-block${isChild ? ' bb-block--child' : ''}" ${isChild ? `data-bb-child-block="${esc(block.id)}"` : `data-bb-block="${esc(block.id)}"`}>
       <div class="bb-block-head">
@@ -424,7 +433,7 @@
         ${labelInput}
         ${actions}
       </div>
-      ${collapsed.has('block:' + block.id) ? '' : `<div class="bb-block-body">${fields}${extra}${overridesHTML(block, childIndex)}</div>`}
+      ${collapsed.has('block:' + block.id) ? '' : `<div class="bb-block-body">${fields}${extra}${overridesHTML(block, childRef)}</div>`}
     </div>`;
   }
 
@@ -749,17 +758,17 @@
     // Chat: deleting/renaming speakers is handled by list ops; here a
     // speaker removal through list delete is guarded in item delete.
     applyOp({ kind: 'updateBlock', id: blockId, patch: data }, false);
-    if (block.type === 'receipt' || /^children\.\d+\./.test(path)) {
+    if (block.type === 'receipt' || /(^|\.)children\.\d+\./.test(path)) {
       // Update the total in place; re-rendering blocks here would destroy
       // the focused input on every keystroke.
       const updated = state.draft.blocks.find(b => b.id === blockId);
       const blockEl = root && [...root.querySelectorAll('[data-bb-block]')].find(el => el.dataset.bbBlock === blockId);
-      const m = path.match(/^(children\.\d+)\./);
+      const m = path.match(/^((?:.*\.)?children\.\d+)\./);
       const totalWrap = blockEl && [...blockEl.querySelectorAll('[data-bb-receipt-total]')]
         .find(el => el.dataset.bbReceiptTotal === (m ? m[1] : ''));
       const totalEl = totalWrap && totalWrap.querySelector('strong');
       const receiptBlock = m
-        ? updated && (updated.data.children || [])[Number(m[1].split('.')[1])]
+        ? updated && getPath(updated.data, m[1])
         : updated;
       if (receiptBlock && receiptBlock.type === 'receipt' && totalEl) {
         totalEl.textContent = Core().formatMoney(
@@ -882,36 +891,47 @@
         return;
       }
 
-      // Section child actions: all edits patch the section's children
-      // through updateBlock, so validation/operations stay central.
-      const sectionChildren = () => {
-        const section = state.draft.blocks.find(b => b.id === blockId);
-        return { section, children: Core().clone(section.data.children || []) };
+      // Container child actions (section children, phone app
+      // children): refs address the child inside the top-level block's
+      // data ("children.2", "apps.0.children.1"); all edits patch the
+      // top-level block through updateBlock, so validation stays central.
+      const containerOf = (ref) => {
+        const parts = String(ref).split('.');
+        const index = Number(parts.pop());
+        const childrenPath = parts.join('.');
+        const top = state.draft.blocks.find(b => b.id === blockId);
+        const data = Core().clone(top.data);
+        const children = getPath(data, childrenPath) || [];
+        return { data, children, index,
+          patch: () => { setPath(data, childrenPath, children);
+            return applyOp({ kind: 'updateBlock', id: blockId, patch: data }); } };
       };
-      const patchChildren = (children) =>
-        applyOp({ kind: 'updateBlock', id: blockId, patch: { children } });
       const childAdd = t.closest('[data-bb-child-add]');
       if (childAdd) {
-        const { children } = sectionChildren();
+        const containerPath = childAdd.dataset.bbChildContainer || 'children';
+        const top = state.draft.blocks.find(b => b.id === blockId);
+        const data = Core().clone(top.data);
+        const children = getPath(data, containerPath) || [];
         children.push(Core().newBlock(childAdd.dataset.bbChildAdd));
-        patchChildren(children);
+        setPath(data, containerPath, children);
+        applyOp({ kind: 'updateBlock', id: blockId, patch: data });
         return;
       }
       const childMove = t.closest('[data-bb-child-move]');
       if (childMove) {
-        const [ci, dir] = childMove.dataset.bbChildMove.split(':').map(Number);
-        const { children } = sectionChildren();
-        const to = ci + dir;
+        const raw = childMove.dataset.bbChildMove;
+        const dir = Number(raw.slice(raw.lastIndexOf(':') + 1));
+        const { children, index, patch } = containerOf(raw.slice(0, raw.lastIndexOf(':')));
+        const to = index + dir;
         if (to < 0 || to >= children.length) return;
-        [children[ci], children[to]] = [children[to], children[ci]];
-        patchChildren(children);
+        [children[index], children[to]] = [children[to], children[index]];
+        patch();
         return;
       }
       const childDup = t.closest('[data-bb-child-dup]');
       if (childDup) {
-        const ci = Number(childDup.dataset.bbChildDup);
-        const { children } = sectionChildren();
-        const orig = children[ci];
+        const { children, index, patch } = containerOf(childDup.dataset.bbChildDup);
+        const orig = children[index];
         const copy = Core().clone(orig);
         const refresh = (v) => {
           if (Array.isArray(v)) v.forEach(refresh);
@@ -921,33 +941,43 @@
           }
         };
         refresh(copy);
-        if (copy.type === 'chat_thread') {
-          const idMap = new Map((orig.data.speakers || []).map((sp, si) =>
-            [sp.id, copy.data.speakers[si] && copy.data.speakers[si].id]));
-          (copy.data.messages || []).forEach(m => { if (idMap.has(m.speakerId)) m.speakerId = idMap.get(m.speakerId); });
-        }
-        children.splice(ci + 1, 0, copy);
-        patchChildren(children);
+        // Remap chat speaker references anywhere inside the copy.
+        const remapChat = (o, d) => {
+          if (!o || !d) return;
+          if (d.type === 'chat_thread') {
+            const idMap = new Map((o.data.speakers || []).map((sp, si) =>
+              [sp.id, d.data.speakers[si] && d.data.speakers[si].id]));
+            (d.data.messages || []).forEach(m => { if (idMap.has(m.speakerId)) m.speakerId = idMap.get(m.speakerId); });
+          }
+          ((d.data && d.data.children) || []).forEach((c, ci) =>
+            remapChat(((o.data && o.data.children) || [])[ci], c));
+          ((d.data && d.data.apps) || []).forEach((app, ai) =>
+            ((app && app.children) || []).forEach((c, ci) =>
+              remapChat((((o.data && o.data.apps) || [])[ai] || {}).children?.[ci], c)));
+        };
+        remapChat(orig, copy);
+        children.splice(index + 1, 0, copy);
+        patch();
         return;
       }
       const childDel = t.closest('[data-bb-child-del]');
       if (childDel) {
-        const ci = Number(childDel.dataset.bbChildDel);
         const snapshot = Core().clone(state.draft);
-        const { children } = sectionChildren();
-        const name = Core().BLOCK_TYPES[children[ci].type]?.name || children[ci].type;
-        children.splice(ci, 1);
-        if (patchChildren(children)) showUndo(`Deleted ${name} from section.`, snapshot);
+        const { children, index, patch } = containerOf(childDel.dataset.bbChildDel);
+        const name = Core().BLOCK_TYPES[children[index].type]?.name || children[index].type;
+        children.splice(index, 1);
+        if (patch()) showUndo(`Deleted ${name}.`, snapshot);
         return;
       }
       const childOverrideReset = t.closest('[data-bb-child-override-reset]');
       if (childOverrideReset) {
-        const [ci, token] = childOverrideReset.dataset.bbChildOverrideReset.split(':');
-        const { children } = sectionChildren();
-        if (children[Number(ci)]) {
-          children[Number(ci)].overrides = children[Number(ci)].overrides || {};
-          delete children[Number(ci)].overrides[token];
-          patchChildren(children);
+        const raw = childOverrideReset.dataset.bbChildOverrideReset;
+        const token = raw.slice(raw.lastIndexOf(':') + 1);
+        const { children, index, patch } = containerOf(raw.slice(0, raw.lastIndexOf(':')));
+        if (children[index]) {
+          children[index].overrides = children[index].overrides || {};
+          delete children[index].overrides[token];
+          patch();
         }
         return;
       }
@@ -961,6 +991,10 @@
         const field = findListField(block, path);
         const data = Core().clone(block.data);
         const list = getPath(data, path) || [];
+        if (/(^|\.)apps$/.test(path) && list.length >= (Core().PHONE_MAX_APPS || 8)) {
+          toast(`A phone holds at most ${Core().PHONE_MAX_APPS || 8} apps.`, 'error');
+          return;
+        }
         list.push(Core().newItem(field));
         setPath(data, path, list);
         applyOp({ kind: 'updateBlock', id: blockId, patch: data });
@@ -1001,10 +1035,13 @@
           applyOp({ kind: 'updateBlock', id: blockId, patch: data });
         } else if (action === 'del') {
           // Guard: a chat speaker with messages cannot be deleted.
-          const chatData = block.type === 'chat_thread' && listPath === 'speakers' ? block.data
-            : (() => { const cm = listPath.match(/^children\.(\d+)\.speakers$/);
-                const child = cm && block.type === 'section' ? (block.data.children || [])[Number(cm[1])] : null;
-                return child && child.type === 'chat_thread' ? child.data : null; })();
+          const chatData = (() => {
+            if (!/(^|\.)speakers$/.test(listPath)) return null;
+            const parentPath = listPath.replace(/\.?speakers$/, '');
+            const holder = parentPath ? getPath(block.data, parentPath) : block;
+            return holder && holder.type === 'chat_thread' ? holder.data
+              : block.type === 'chat_thread' && !parentPath ? block.data : null;
+          })();
           if (chatData) {
             const speaker = list[index];
             const used = (chatData.messages || []).some(m => m.speakerId === speaker.id);
@@ -1036,12 +1073,15 @@
       if (!blockEl) return;
       const blockId = blockEl.dataset.bbBlock;
       if (t.dataset.bbChildOverride) {
-        const [ci, token] = t.dataset.bbChildOverride.split(':');
-        const section = state.draft.blocks.find(b => b.id === blockId);
-        const children = Core().clone(section.data.children || []);
-        if (children[Number(ci)]) {
-          children[Number(ci)].overrides = { ...(children[Number(ci)].overrides || {}), [token]: t.value.toUpperCase() };
-          applyOp({ kind: 'updateBlock', id: blockId, patch: { children } }, false);
+        const raw = t.dataset.bbChildOverride;
+        const token = raw.slice(raw.lastIndexOf(':') + 1);
+        const ref = raw.slice(0, raw.lastIndexOf(':'));
+        const top = state.draft.blocks.find(b => b.id === blockId);
+        const data = Core().clone(top.data);
+        const child = getPath(data, ref);
+        if (child) {
+          child.overrides = { ...(child.overrides || {}), [token]: t.value.toUpperCase() };
+          applyOp({ kind: 'updateBlock', id: blockId, patch: data }, false);
         }
         return;
       }
@@ -1058,15 +1098,15 @@
     root.addEventListener('change', (e) => {
       const childLabel = e.target.closest && e.target.closest('[data-bb-child-label]');
       if (childLabel) {
-        const sectionEl = childLabel.closest('[data-bb-block]');
-        const section = sectionEl && state.draft.blocks.find(b => b.id === sectionEl.dataset.bbBlock);
-        if (section) {
-          const children = Core().clone(section.data.children || []);
-          const ci = Number(childLabel.dataset.bbChildLabel);
-          if (children[ci]) {
+        const topEl = childLabel.closest('[data-bb-block]');
+        const top = topEl && state.draft.blocks.find(b => b.id === topEl.dataset.bbBlock);
+        if (top) {
+          const data = Core().clone(top.data);
+          const child = getPath(data, childLabel.dataset.bbChildLabel);
+          if (child) {
             const label = childLabel.value.trim().slice(0, 80);
-            if (label) children[ci].label = label; else delete children[ci].label;
-            applyOp({ kind: 'updateBlock', id: section.id, patch: { children } });
+            if (label) child.label = label; else delete child.label;
+            applyOp({ kind: 'updateBlock', id: top.id, patch: data });
           }
         }
         return;
@@ -1111,22 +1151,30 @@
     });
   }
 
+  // Resolve the list field schema for a data path, walking through
+  // container children (section children, phone app children) by
+  // resolving each child block's own field schema.
   function findListField(block, path) {
-    const childMatch = path.match(/^children\.(\d+)\.(.+)$/);
-    if (childMatch && block.type === 'section') {
-      const child = (block.data.children || [])[Number(childMatch[1])];
-      if (child) return findListField(child, childMatch[2]);
-    }
-    const def = Core().BLOCK_TYPES[block.type];
-    const parts = path.split('.').filter(p => isNaN(Number(p)));
-    let fields = def.fields;
+    const parts = String(path).split('.');
+    let fields = (Core().BLOCK_TYPES[block.type] || {}).fields || [];
+    let data = block.data || {};
     let found = null;
-    for (const part of parts) {
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!isNaN(Number(part))) { data = (data || [])[Number(part)]; continue; }
       found = fields.find(f => f.key === part);
       if (!found) return { itemDefaults: () => ({}) };
+      if (found.type === 'blocks') {
+        // Next segment indexes into the children; the child block
+        // there supplies the schema for the rest of the path.
+        const child = (data[part] || [])[Number(parts[i + 1])];
+        if (!child) return { itemDefaults: () => ({}) };
+        return findListField(child, parts.slice(i + 2).join('.'));
+      }
+      data = data ? data[part] : null;
       fields = found.itemFields || [];
     }
-    return found;
+    return found || { itemDefaults: () => ({}) };
   }
 
   // ─── Mount / unmount ────────────────────────────────────────────────────
