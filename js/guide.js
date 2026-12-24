@@ -266,7 +266,7 @@
     return `<section class="guide-section" id="guide-hook">
       <h2>Same bot. Two bios.</h2>
       <p>On the left, a bio the way most of us start: good prose in a plain text box. On the right, the same bot built from blocks — a status banner in her voice, tag pills that make honest promises, an ornament divider, stat meters where the gap between the numbers tells the story.</p>
-      <p>Nothing on the right is hand-written HTML. Every piece is a block you add, fill in, and rearrange — and that right-hand bio is rendering live on this page, from the same code that will render yours.</p>
+      <p>Nothing on the right is hand-written HTML, and no AI built it. Every piece is a block you add by hand, fill in, and rearrange — and that right-hand bio is rendering live on this page, from the same code that will render yours.</p>
       <div class="guide-before-after">
         <div><h3>Before</h3>${before}</div>
         <div><h3>After</h3><div class="guide-demo">${Core.renderDraft(afterBioDraft(Core))}</div></div>
@@ -287,8 +287,8 @@
           <p>Bio Builder blocks render to plain inline styles — the most boring, durable substrate there is. No borrowing the host site's internal CSS classes, no external fonts or stylesheets: the tricks that look clever today and break every bot you own the next time the site redeploys. What you paste into JanitorAI keeps rendering because there is nothing external left to break.</p>
         </article>
         <article>
-          <h3>An assistant that designs with you</h3>
-          <p>The <strong>Bio Assistant</strong> plans before it builds: it tells you which blocks it wants and why, you accept or reject the whole proposal, and nothing touches your bio without your say-so. It is taught restraint — a quiet character bot gets a quiet bio, not a showcase of every block in the toolbox. Brief it like a collaborator: <em>“Build a bio for this bot. Surprise me.”</em></p>
+          <h3>AI Assist, if you want it</h3>
+          <p>Everything that uses AI in AnansiForge is optional — an accelerant, never a requirement. No API key is needed to use the Forge. If you do want it, you bring your own model: a cloud provider with your own key, or a local model through Ollama, LM Studio, Kobold, or a custom endpoint. The <strong>Bio Assistant</strong> then plans before it builds: it tells you which blocks it wants and why, you accept or reject the whole proposal, and nothing touches your bio without your say-so. It is taught restraint — a quiet character bot gets a quiet bio, not a showcase of every block in the toolbox. Brief it like a collaborator: <em>“Build a bio for this bot. Surprise me.”</em> Or skip it entirely and place every block yourself; the result is the same kind of bio either way.</p>
         </article>
       </div>
     </section>`;
@@ -310,7 +310,7 @@
       <p>Everything below is a live block, rendered on this page. Click around — foldouts open, selectors switch, device rows expand. This is the actual output your readers get.</p>
 
       <h3>Ornament dividers</h3>
-      <p>Presets with a glyph picker and auto-mirroring, or teach the Assistant the grammar and let it compose one for your bot's world.</p>
+      <p>Presets with a glyph picker and auto-mirroring, composed by hand in seconds. If you use the Assistant, it knows the same grammar and can compose one for your bot's world.</p>
       <div class="guide-demo">${Core.renderDraft(ornamentDraft(Core))}</div>
 
       <h3>One Device block, five skins</h3>
@@ -332,7 +332,7 @@
       <div class="guide-demo" id="guide-gallery-demo">${Core.renderDraft(galleryDraft(Core, 'grid'))}</div>
 
       <h3>Themes: a team identity</h3>
-      <p>Save a look once — palette, ornament, device skin, pill style — and apply it across a whole set of bots, swapping only the accent per character. The Assistant knows your saved themes and can propose one when a bot clearly belongs to the set.</p>
+      <p>Save a look once — palette, ornament, device skin, pill style — and apply it across a whole set of bots, swapping only the accent per character. Themes are manual-first; if you use the Assistant, it also knows your saved themes and can propose one when a bot clearly belongs to the set.</p>
       <div class="guide-flip-row" role="group" aria-label="Bio theme">${themeButtons}</div>
       <div class="guide-demo" id="guide-theme-demo">${(Core.BUILTIN_BIO_THEMES || []).length ? Core.renderDraft(themeDemoDraft(Core, Core.BUILTIN_BIO_THEMES[0])) : ''}</div>
     </section>`;
@@ -344,7 +344,7 @@
       ['Build the pieces, not just the bot', 'Character, scenario, greeting, organization, companion — each is a component you can reuse. Stage a cast in the drawer and click <strong>Assemble</strong> when you are ready to compile a bot from parts.'],
       ['Give the ensemble a lorebook', 'Set <strong>Lorebook Keywords</strong> on components, then <strong>Export Lorebook</strong> from the assembler. The right character surfaces when their name comes up, instead of every character costing tokens all the time.'],
       ['Build the bio from blocks', 'Open <strong>🧩 Bio Builder</strong> for your bot. <strong>Add a block</strong> — Structure is scaffolding, Artifacts are the in-fiction objects. Pick a palette, or sample one from your cover art. Drafts autosave; the bio itself changes only when you click <strong>Save to Bio</strong>.'],
-      ['Or brief the Assistant', 'In <strong>Bio Assistant</strong>, say what you want — <em>“Build a bio for this bot. Surprise me.”</em> Read its plan, accept or reject, then edit by hand. It designs with placeholders for images; you plug in real URLs, and it never sees them.'],
+      ['Optional: brief the Assistant', 'Skip this step entirely if you like — <strong>Add a block</strong> by hand builds the same bio, and no model or API key is ever required. If you have configured your own provider or local model and want the accelerant, open <strong>Bio Assistant</strong> and say what you want — <em>“Build a bio for this bot. Surprise me.”</em> Read its plan, accept or reject, then edit by hand. It designs with placeholders for images; you plug in real URLs, and it never sees them.'],
       ['Save the look as a theme', 'In Bio Builder\'s <strong>Bio Theme</strong> card, <strong>Save current as theme…</strong> captures the palette and signature choices. Your next bot in the set applies it and swaps the accent.'],
       ['Ship it', '<strong>Copy for JanitorAI</strong> and paste into your bot\'s bio. Then <strong>Export Vault Backup</strong> from the sidebar, so the whole library is one file you own.']
     ];
@@ -360,7 +360,8 @@
       ['The Vault', 'Your component library: characters, scenarios, bios, greetings, organizations, companions. Components are versioned, searchable, and reusable across bots. Golden Templates mark your baseline rules; variants branch from them.'],
       ['Lorebooks', 'Keyword-triggered entries exported from your components, so a large cast costs context only when someone is actually mentioned. Keywords live on the component, so a character carries their triggers into every lorebook they join.'],
       ['Companions', 'A bonded companion is a reusable presence — an AI aide, a familiar, a voice in the ear — attachable to {{User}}, to a character, or left unattached. Build once, bond anywhere.'],
-      ['Themes', 'A saved team/series identity: palette plus signature block defaults, accent as the per-character slot. Capture from a finished draft, apply across a set, export/import as JSON to share. The Assistant can propose a saved theme by name.'],
+      ['Themes', 'A saved team/series identity: palette plus signature block defaults, accent as the per-character slot. Capture from a finished draft, apply across a set, export/import as JSON to share. All by hand — and if you use the Assistant, it can propose a saved theme by name.'],
+      ['AI Assist (optional)', 'The Bio Assistant and the other AI features are accelerants layered on a manual-first tool, not the price of admission. Configure your own cloud provider and API key, or point the Forge at a local model — or configure nothing at all. The Vault, lorebooks, blocks, and themes work exactly the same with zero AI.'],
       ['Backups', 'Everything lives locally in your browser; <strong>Export Vault Backup</strong> writes it all — components, projects, bio records, themes — to one JSON file you own. Restore merges or overwrites, and offers a backup first. Your library is never hostage to a server.']
     ];
     return `<section class="guide-section" id="guide-concepts">
@@ -379,6 +380,7 @@
         <h2>🕸️ AnansiForge</h2>
         <p class="guide-tagline">A modular studio for character bots: build characters once, assemble ensembles, and ship bios that survive.</p>
         <p>I built this because I was tired of rebuilding the same character in every bot, and of bios that broke whenever the site changed its mind. Everything below is live — poke it.</p>
+        <p class="guide-ai-optional"><strong>AI is optional here.</strong> The Vault, lorebooks, Bio Builder blocks, and themes all work by hand, with no model configured and no API key. The AI Assist features are there if you want them — the Forge never requires them.</p>
         <nav class="guide-nav" aria-label="Guide sections">
           <a href="#guide-hook">Before / after</a>
           <a href="#guide-promises">What it does</a>

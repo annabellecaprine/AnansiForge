@@ -1199,6 +1199,19 @@ test('guide: renders, reference generated from registry, demos live, nav wired',
     assert.ok(rendered.includes(theme.palette.background), 'theme demo applies ' + theme.name);
   }
   assert.ok(!/https?:\/\//.test(html), 'guide has no external references');
+  // AI-optional is a headline theme, not fine print (Bradley, Dec 24 2026).
+  for (const needle of [
+    'AI is optional here',
+    'no model configured and no API key',
+    'AI Assist, if you want it',
+    'Everything that uses AI in AnansiForge is optional',
+    'No API key is needed to use the Forge',
+    'bring your own model',
+    'Optional: brief the Assistant',
+    'AI Assist (optional)'
+  ]) {
+    assert.ok(html.includes(needle), 'guide AI-optional copy: ' + needle);
+  }
   const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   for (const needle of ['id="btn-guide"', 'id="btn-welcome-guide"', 'id="guide-view"', 'id="guide-root"', 'js/guide.js?v=']) {
     assert.ok(index.includes(needle), 'index wires ' + needle);
