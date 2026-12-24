@@ -202,6 +202,10 @@
     { key: prefix + 'Decorative', type: 'toggle', label: 'Decorative only', purpose: 'Mark when the image carries no information; alt text is then not needed.' }
   ]);
 
+  const TAG_PILLS_MAX = 12;
+  const TIMELINE_MAX = 12;
+  const VITALS_MAX = 12;
+
   const BLOCK_TYPES = {};
   const BLOCK_ORDER = [];
 
@@ -270,6 +274,48 @@
     return `<div style="margin-top:8px"><button popovertarget="${target}" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Enlarge</button></div><div id="${popId}" popover="auto" style="max-width:min(94vw,900px);max-height:92vh;overflow:auto;padding:12px;border:1px solid ${p.accent};border-radius:12px;background:${p.panel};color:${p.text}">${imageHtml(url, alt, decorative, imgStyle)}${cap}<div style="margin-top:8px"><button popovertarget="${target}" popovertargetaction="hide" style="cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid ${p.accent};background:${p.background};color:${p.text};font-weight:700">Close</button></div></div>`;
   }
 
+
+  // Gallery moodboard layouts (bento / square / polaroid). Swipe and
+  // grid keep their original render path byte-identical; these are
+  // additive. Free scroll only — no snap (verified fight, 2026-12-24).
+  function renderGalleryMoodboard(block, palette) {
+    const d = block.data, p = palette;
+    const pos = d.cropPosition === 'top' ? 'top' : d.cropPosition === 'bottom' ? 'bottom' : 'center';
+    const heading = d.heading ? `<div style="${headingStyle(p)};margin:12px 0 4px">${esc(d.heading)}</div>` : '';
+    const label = esc(d.heading || 'Gallery');
+    const textBits = (card) =>
+      (card.label ? `<div style="${eyebrowStyle(p)}">${esc(card.label)}</div>` : '') +
+      (card.title ? `<div style="font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px">${esc(card.title)}</div>` : '') +
+      (card.caption ? `<div style="opacity:.85;font-size:.92rem">${esc(card.caption)}</div>` : '');
+    const enlarge = (card, ci) => d.enlargeImages
+      ? enlargeHtml(block.id + ':' + (card.id || ci), card.imageUrl, card.imageAlt, card.imageDecorative,
+          [card.title, card.caption].filter(Boolean).join(' — '), p) : '';
+    const cards = d.cards || [];
+    if (d.layout === 'polaroid') {
+      const tiles = cards.map((card, ci) => {
+        const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative,
+          `display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;object-position:${pos}`, 'square');
+        const cap = [card.title, card.caption].filter(Boolean).join(' — ');
+        return `<div style="box-sizing:border-box;flex:0 0 min(72%,220px);background:#FBF8F1;color:#2B2118;padding:10px 10px 14px;border-radius:4px;box-shadow:0 3px 12px rgba(0,0,0,.35);line-height:1.4;overflow-wrap:anywhere">${img}` +
+          (cap ? `<div style="font:italic 14px Georgia,serif;text-align:center;margin-top:10px">${esc(cap)}</div>` : '') +
+          enlarge(card, ci) + `</div>`;
+      }).join('');
+      return `${heading}<div tabindex="0" role="region" aria-label="${label}" style="display:flex;gap:14px;overflow-x:auto;padding:10px 4px">${tiles}</div>`;
+    }
+    const bento = d.layout === 'bento';
+    const tiles = cards.map((card, ci) => {
+      const hero = bento && ci === 0;
+      const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative,
+        imgStyle + `;aspect-ratio:1/1;object-fit:cover;object-position:${pos};margin:0 0 10px`, 'square');
+      const span = hero ? 'grid-column:span 2;grid-row:span 2;' : '';
+      return `<div style="box-sizing:border-box;min-width:0;${span}padding:14px;border-radius:12px;background:${p.panel};color:${p.text};border:1px solid ${p.accent}44;line-height:1.45;overflow-wrap:anywhere">${img}${textBits(card)}${enlarge(card, ci)}</div>`;
+    }).join('');
+    const cols = bento
+      ? 'repeat(auto-fit,minmax(min(100%,150px),1fr))'
+      : 'repeat(2,minmax(0,1fr))';
+    return `${heading}<div tabindex="0" role="region" aria-label="${label}" style="display:grid;grid-template-columns:${cols};gap:12px;padding:4px">${tiles}</div>`;
+  }
+
   // ─── Block definitions ──────────────────────────────────────────────────
 
   registerBlock({
@@ -306,7 +352,7 @@
     type: 'foldout',
     name: 'Foldout',
     thumbnail: '▾',
-    menuGroup: 'structure', menuOrder: 3,
+    menuGroup: 'structure', menuOrder: 4,
     description: 'A click-to-open disclosure for cast notes, scene options, credits, and exhibits. Independent by default; foldouts sharing a named group open one at a time.',
     fields: [
       { key: 'label', type: 'text', label: 'Label', purpose: 'The always-visible summary line.' },
@@ -328,11 +374,11 @@
     type: 'gallery',
     name: 'Gallery',
     thumbnail: '▦',
-    menuGroup: 'structure', menuOrder: 4,
-    description: 'Repeatable cards in a swipeable row or wrapping grid. Cards can be text-only or carry an image, label, title, and caption. Aspect choice applies to the whole gallery.',
+    menuGroup: 'structure', menuOrder: 5,
+    description: 'Repeatable cards in a swipeable row, wrapping grid, or moodboard layout (bento hero+tiles, square 2x2, polaroid strip). Cards can be text-only or carry an image, label, title, and caption. Aspect choice applies to swipe/grid; moodboard layouts crop square. Rules: swipe/grid for exhibits and portraits that must be read; bento/square/polaroid for mood and aesthetic, where images carry and captions whisper; polaroid captions are handwritten asides, not titles; do not mix document artwork into a moodboard — it will be cropped.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Optional gallery title.' },
-      { key: 'layout', type: 'choice', label: 'Layout', options: ['swipe', 'grid'], purpose: 'Swipe Row scrolls sideways; Wrapping Grid flows onto new rows.' },
+      { key: 'layout', type: 'choice', label: 'Layout', options: ['swipe', 'grid', 'bento', 'square', 'polaroid'], purpose: 'Swipe Row scrolls sideways; Wrapping Grid flows onto new rows; Bento is hero+tiles moodboard; Square is a 2x2 grid; Polaroid is a white-frame photo strip.' },
       { key: 'aspect', type: 'choice', label: 'Image aspect', options: ['natural', 'landscape', 'portrait', 'square'], purpose: 'Natural keeps each image as-is; others crop uniformly (landscape 3:2, portrait 2:3).' },
       { key: 'cropPosition', type: 'choice', label: 'Crop position', options: ['top', 'center', 'bottom'], purpose: 'Which part of the image survives a uniform crop.' },
       { key: 'enlargeImages', type: 'toggle', label: 'Enlarge buttons', purpose: 'Native popover enlargement on every card image — for document artwork that must be readable. Placeholder slots never enlarge.' },
@@ -350,6 +396,9 @@
     defaults: () => ({ heading: '', layout: 'swipe', aspect: 'natural', cropPosition: 'center', enlargeImages: false, cards: [] }),
     render(block, palette) {
       const d = block.data, p = palette;
+      if (d.layout === 'bento' || d.layout === 'square' || d.layout === 'polaroid') {
+        return renderGalleryMoodboard(block, palette);
+      }
       const aspectCss = { landscape: 'aspect-ratio:3/2;object-fit:cover;', portrait: 'aspect-ratio:2/3;object-fit:cover;', square: 'aspect-ratio:1/1;object-fit:cover;' }[d.aspect] || '';
       const posCss = aspectCss ? `object-position:${d.cropPosition === 'top' ? 'top' : d.cropPosition === 'bottom' ? 'bottom' : 'center'};` : '';
       const cards = (d.cards || []).map((card, ci) => {
@@ -376,7 +425,7 @@
     type: 'nested_selector',
     name: 'Nested Selector',
     thumbnail: '☰',
-    menuGroup: 'structure', menuOrder: 5,
+    menuGroup: 'structure', menuOrder: 6,
     description: 'Two-level selector: exclusive outer items (forms, suits, dossiers), each with an optional image, intro, and inner readouts grouped per item. Inner state persists while switching outer items.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the heading.' },
@@ -481,7 +530,7 @@
     type: 'intake_slip',
     name: 'Intake Slip',
     thumbnail: '🧾',
-    menuGroup: 'artifacts', menuOrder: 6,
+    menuGroup: 'artifacts', menuOrder: 8,
     description: 'A paper evidence/intake slip: heading, label/value rows, optional torn edge. Readable as a plain rectangle if the edge effect is stripped.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Slip title, e.g. EVIDENCE INTAKE.' },
@@ -514,7 +563,7 @@
     type: 'image_exhibit',
     name: 'Image Exhibit',
     thumbnail: '🖼',
-    menuGroup: 'structure', menuOrder: 6,
+    menuGroup: 'structure', menuOrder: 7,
     description: 'A framed image with caption, optional native enlarge (popover), and a labeled link to the original as fallback.',
     fields: [
       ...imageFields('image'),
@@ -567,7 +616,7 @@
     type: 'receipt',
     name: 'Receipt',
     thumbnail: '🧮',
-    menuGroup: 'artifacts', menuOrder: 7,
+    menuGroup: 'artifacts', menuOrder: 9,
     description: 'An itemized paper receipt: quantity × item × unit price lines with a computed total. Negative lines are comps/discounts. No tax or tip machinery.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Receipt title, e.g. BAR TAB.' },
@@ -604,7 +653,7 @@
     type: 'divider',
     name: 'Divider',
     thumbnail: '➖',
-    menuGroup: 'structure', menuOrder: 7,
+    menuGroup: 'structure', menuOrder: 8,
     description: 'Breathing room between sections: a rule, an ornament, or plain space, with an optional centered label. Use between major sections so the bio does not read as one dense wall.',
     fields: [
       { key: 'label', type: 'text', label: 'Label (optional)', purpose: 'Centered section label, e.g. THE RESIDENTS.' },
@@ -629,7 +678,7 @@
   const headingHtml = (text, p) => text ? `<div style="${headingStyle(p)}">${esc(text)}</div>` : '';
 
   registerBlock({
-    type: 'stat_meters', name: 'Stat Meters', thumbnail: '📊', menuGroup: 'artifacts', menuOrder: 5,
+    type: 'stat_meters', name: 'Stat Meters', thumbnail: '📊', menuGroup: 'artifacts', menuOrder: 6,
     description: 'Labeled stat bars with numeric readouts — Marvel Power Grid energy. Use for powers, threat levels, condition, reputation.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
@@ -731,7 +780,7 @@
   });
 
   registerBlock({
-    type: 'tracklist', name: 'Tracklist', thumbnail: '🎵', menuGroup: 'artifacts', menuOrder: 9,
+    type: 'tracklist', name: 'Tracklist', thumbnail: '🎵', menuGroup: 'artifacts', menuOrder: 11,
     description: 'Spotify-esque album/track listing: cover slot, numbered rows, durations, one track playing. Bands, mood playlists, setlists.',
     fields: [
       { key: 'title', type: 'text', label: 'Album / playlist title', purpose: 'Header title.' },
@@ -765,7 +814,7 @@
   });
 
   registerBlock({
-    type: 'redacted_doc', name: 'Redacted Document', thumbnail: '⬛', menuGroup: 'artifacts', menuOrder: 10,
+    type: 'redacted_doc', name: 'Redacted Document', thumbnail: '⬛', menuGroup: 'artifacts', menuOrder: 12,
     description: 'Intelligence-file prose with black-bar redactions. Wrap redacted spans in [[double brackets]]; selecting the text reveals it, like a real redaction failure.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Document title.' },
@@ -787,7 +836,7 @@
   });
 
   registerBlock({
-    type: 'inventory', name: 'Inventory', thumbnail: '🎒', menuGroup: 'artifacts', menuOrder: 8,
+    type: 'inventory', name: 'Inventory', thumbnail: '🎒', menuGroup: 'artifacts', menuOrder: 10,
     description: 'Item rows with tag chips — gear, loadout, possessions, evidence locker.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
@@ -807,6 +856,126 @@
         `<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid ${palette.accent}33"><div style="flex:1;min-width:0"><div style="font-weight:700">${esc(it.name)}</div>${it.detail ? `<div style="opacity:.8;font-size:.9rem">${esc(it.detail)}</div>` : ''}</div>${it.tag ? `<span style="flex:none;font:700 10px monospace;letter-spacing:.14em;padding:3px 8px;border:1px solid ${palette.accent};border-radius:999px;color:${palette.text}">${esc(it.tag)}</span>` : ''}</div>`
       ).join('');
       return `<div style="${panelStyle(palette)}">${eyebrowHtml(d.eyebrow, palette)}${headingHtml(d.heading, palette)}${rows}</div>`;
+    }
+  });
+
+
+  registerBlock({
+    type: 'tag_pills', name: 'Tag Pills', thumbnail: '🏷️', menuGroup: 'structure', menuOrder: 3,
+    description: 'Wrapping pill strip of tropes, POV, genre, and content flags — or link chips to related bots. The at-a-glance metadata readers scan before prose. Rules: tags are promises — 3 to 7 pills, accurate genre/trope/POV/content labels, not adjectives or hype; every pill must be true of the bot as written. Link chips only to real, working destinations (related bots, series pages); never invent a URL. One icon/emoji per pill at most, and only when it aids scanning.',
+    fields: [
+      { key: 'style', type: 'choice', label: 'Style', purpose: 'Outline, filled accent, or soft panel pills.', options: ['outline', 'filled', 'soft'] },
+      { key: 'alignment', type: 'choice', label: 'Alignment', purpose: 'Row alignment.', options: ['left', 'center'] },
+      { key: 'pills', type: 'list', label: 'Pills', purpose: 'One pill per tag or link. At most 12; 3-7 reads best.',
+        itemFields: [
+          { key: 'label', type: 'text', label: 'Label', purpose: 'Tag text, e.g. Slow Burn, AnyPOV, Dead Dove.' },
+          { key: 'icon', type: 'text', label: 'Icon (optional)', purpose: 'One glyph/emoji before the label.' },
+          { key: 'link', type: 'url', label: 'Link (optional)', purpose: 'Makes the pill a clickable chip. Real destinations only.' }
+        ],
+        itemDefaults: () => ({ label: '', icon: '', link: '' }) }
+    ],
+    defaults: () => ({ style: 'outline', alignment: 'left', pills: [
+      { label: 'Slow Burn', icon: '', link: '' },
+      { label: 'AnyPOV', icon: '', link: '' },
+      { label: 'Established Relationship', icon: '', link: '' }
+    ] }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const pillStyle = d.style === 'filled'
+        ? `background:${p.accent};color:${p.background};border:1px solid ${p.accent}`
+        : d.style === 'soft'
+          ? `background:${p.panel};color:${p.text};border:1px solid ${p.accent}44`
+          : `background:transparent;color:${p.text};border:1px solid ${p.accent}`;
+      const pills = (d.pills || []).filter(pl => String(pl.label || '').trim()).slice(0, TAG_PILLS_MAX).map(pl => {
+        const inner = `${pl.icon ? esc(pl.icon) + ' ' : ''}${esc(pl.label)}`;
+        const style = `display:inline-block;padding:5px 12px;border-radius:999px;font:700 12px/1.3 system-ui,sans-serif;letter-spacing:.04em;${pillStyle}`;
+        return isValidHttpUrl(pl.link)
+          ? `<a href="${esc(pl.link.trim())}" style="${style};text-decoration:none">${inner}</a>`
+          : `<span style="${style}">${inner}</span>`;
+      }).join('');
+      if (!pills) return '';
+      const justify = d.alignment === 'center' ? 'center' : 'flex-start';
+      return `<div style="box-sizing:border-box;display:flex;flex-wrap:wrap;gap:8px;justify-content:${justify};margin:12px 0">${pills}</div>`;
+    }
+  });
+
+
+  registerBlock({
+    type: 'timeline', name: 'Timeline', thumbnail: '🛤️', menuGroup: 'artifacts', menuOrder: 5,
+    description: 'Chronology rail of story beats: era marker, title, and a short beat per entry, optionally with an image. Backstory and series continuity at a glance — "previously on" for ensemble and multi-bot arcs. Rules: 3 to 6 beats, each a turning point, not a summary of everything; markers are eras (YEAR 03, BEFORE THE FALL) unless exact dates matter; the last beat lands in the present tense of the opening scene; exercise spoiler judgment — tease what the chat will reveal, do not retell the whole bio in rail form.',
+    fields: [
+      { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading, e.g. PREVIOUSLY ON.' },
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Block title.' },
+      { key: 'entries', type: 'list', label: 'Beats', purpose: 'One turning point per entry, oldest first. At most 12; 3-6 reads best.',
+        itemFields: [
+          { key: 'marker', type: 'text', label: 'Marker', purpose: 'Era label, e.g. YEAR 03 or BEFORE THE FALL.' },
+          { key: 'title', type: 'text', label: 'Title', purpose: 'Beat title, e.g. The Fallout.' },
+          { key: 'body', type: 'markdown', label: 'Beat', purpose: 'One or two sentences. Markdown-lite supported.' },
+          ...imageFields('image')
+        ],
+        itemDefaults: () => ({ marker: '', title: '', body: '', imageUrl: '', imageAlt: '', imageDecorative: false }) }
+    ],
+    defaults: () => ({ eyebrow: 'Previously on', heading: '', entries: [
+      { marker: 'YEAR 01', title: 'The Meeting', body: '', imageUrl: '', imageAlt: '', imageDecorative: false },
+      { marker: 'YEAR 03', title: 'The Fallout', body: '', imageUrl: '', imageAlt: '', imageDecorative: false },
+      { marker: 'NOW', title: 'The Return', body: '', imageUrl: '', imageAlt: '', imageDecorative: false }
+    ] }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const entries = (d.entries || [])
+        .filter(e => String(e.marker || '').trim() || String(e.title || '').trim() || String(e.body || '').trim())
+        .slice(0, TIMELINE_MAX);
+      if (!entries.length) return '';
+      const rows = entries.map((e, i) => {
+        const last = i === entries.length - 1;
+        const img = imageHtml(e.imageUrl, e.imageAlt, e.imageDecorative,
+          imgStyle + ';margin:8px 0 4px;max-height:220px;object-fit:cover', 'landscape');
+        return `<div style="position:relative;padding:0 0 ${last ? '2' : '18'}px 22px">` +
+          `<span style="position:absolute;left:-7px;top:3px;width:12px;height:12px;border-radius:50%;background:${p.accent};border:2px solid ${p.panel}"></span>` +
+          (e.marker ? `<div style="font:700 11px monospace;letter-spacing:.18em;text-transform:uppercase;color:${p.accent}">${esc(e.marker)}</div>` : '') +
+          (e.title ? `<div style="font-weight:800;font-size:1.05rem;line-height:1.25;margin:1px 0 3px">${esc(e.title)}</div>` : '') +
+          renderMarkdownLite(e.body, 'margin:0 0 6px') + img + `</div>`;
+      }).join('');
+      return `<div style="${panelStyle(p)}">${eyebrowHtml(d.eyebrow, p)}${headingHtml(d.heading, p)}` +
+        `<div style="border-left:2px solid ${p.accent}66;margin:8px 0 2px 6px;padding-top:2px">${rows}</div></div>`;
+    }
+  });
+
+
+  registerBlock({
+    type: 'vitals', name: 'Vitals Grid', thumbnail: '🪪', menuGroup: 'artifacts', menuOrder: 7,
+    description: 'Neutral quick-facts grid: label/value tiles (Age, Pronouns, Role, POV, Status) scanned in seconds. The dossier without the fiction costume — use Intake Slip when the paperwork itself is in-world. Rules: scannable facts only, 4 to 8 tiles; only facts the card establishes, never invented measurements or biography; values are phrases, not sentences; do not duplicate prose the bio already states — if it needs a paragraph, it belongs in Text & Panel.',
+    fields: [
+      { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
+      { key: 'heading', type: 'text', label: 'Heading', purpose: 'Block title, e.g. VITALS.' },
+      { key: 'columns', type: 'choice', label: 'Columns', purpose: 'Auto fits tiles to width; fixed counts hold on desktop and wrap on mobile.', options: ['auto', '2', '3'] },
+      { key: 'facts', type: 'list', label: 'Facts', purpose: 'Label/value pairs. At most 12; 4-8 reads best.',
+        itemFields: [
+          { key: 'label', type: 'text', label: 'Label', purpose: 'Fact name, e.g. AGE, PRONOUNS, ROLE.' },
+          { key: 'value', type: 'text', label: 'Value', purpose: 'Short phrase value.' }
+        ],
+        itemDefaults: () => ({ label: '', value: '' }) }
+    ],
+    defaults: () => ({ eyebrow: '', heading: '', columns: 'auto', facts: [
+      { label: 'Age', value: '' }, { label: 'Pronouns', value: '' },
+      { label: 'Role', value: '' }, { label: 'Status', value: '' }
+    ] }),
+    render(block, palette) {
+      const d = block.data, p = palette;
+      const facts = (d.facts || [])
+        .filter(f => String(f.label || '').trim() || String(f.value || '').trim())
+        .slice(0, VITALS_MAX);
+      if (!facts.length) return '';
+      const cols = d.columns === '2' ? 'repeat(2,minmax(0,1fr))'
+        : d.columns === '3' ? 'repeat(3,minmax(0,1fr))'
+        : 'repeat(auto-fit,minmax(min(100%,150px),1fr))';
+      const tiles = facts.map(f =>
+        `<div style="box-sizing:border-box;min-width:0;padding:10px 12px;border-radius:10px;background:${p.background};border:1px solid ${p.accent}44">` +
+        `<div style="font:700 10px monospace;letter-spacing:.16em;text-transform:uppercase;color:${p.accent}">${esc(f.label)}</div>` +
+        `<div style="font-weight:700;line-height:1.3;margin-top:2px;overflow-wrap:anywhere">${esc(f.value)}</div></div>`
+      ).join('');
+      return `<div style="${panelStyle(p)}">${eyebrowHtml(d.eyebrow, p)}${headingHtml(d.heading, p)}` +
+        `<div style="display:grid;grid-template-columns:${cols};gap:10px;margin-top:6px">${tiles}</div></div>`;
     }
   });
 
@@ -897,7 +1066,7 @@
   }
 
   registerBlock({
-    type: 'ornament_divider', name: 'Ornament Divider', thumbnail: '⚜', menuGroup: 'structure', menuOrder: 8,
+    type: 'ornament_divider', name: 'Ornament Divider', thumbnail: '⚜', menuGroup: 'structure', menuOrder: 9,
     description: 'Decorative symmetric divider: mirrored ornament glyphs flanking one large center glyph, optionally in a gradient plaque frame. Verified rendering on JanitorAI desktop and mobile. Grammar: center is exactly ONE iconic glyph (⚜ ☠ 🧭 ✶ ❦) — the focal point; motif is 5–9 glyphs for the LEFT side only, never supply both sides (the right side auto-mirrors, paired flourishes like ༺/⟨/☙ swap correctly). Alternate small texture glyphs (✧ ✦ ·) with larger accents for rhythm, e.g. "❄ ༺ ✧ 🎄 ✦ 🔔 ✦". At most two emoji per side — emoji render full-color and fight the palette. Match the motif to the bot\'s world (anchors nautical, bats gothic, satellites sci-fi): a divider is tiny set dressing. Frame for major section breaks, frameless (frame:false) for breathing room within a section; do not frame every divider. Colors come from the bio palette automatically. Presets (set preset to the id and center/motif/frame fill in): christmas, gothic, minimal (frameless), nautical, sci-fi, floral, celestial, royal, western. Prefer a preset when one fits; use preset:"custom" with explicit center/motif/frame when the theme is uncovered or tweaking a preset. Overlong motifs are capped at 9 glyphs and center truncated to one, so layout cannot break.',
     fields: [
       { key: 'preset', type: 'choice', label: 'Preset', purpose: 'One-click complete set; fills center, motif, and frame. Choose custom to build your own with the picker or by pasting glyphs.', options: ['custom', ...ORNAMENT_PRESETS.map(p => p.id)] },
@@ -1162,7 +1331,7 @@
   }
 
   registerBlock({
-    type: 'phone', name: 'Device', thumbnail: '📱', menuGroup: 'artifacts', menuOrder: 11,
+    type: 'phone', name: 'Device', thumbnail: '📱', menuGroup: 'artifacts', menuOrder: 13,
     description: 'A device artifact — one block, five themed skins (theme field): phone (personal inner life: messages, diary, photos), communicator (team ops: channels, unread badges, mission clock), terminal (system/logs: directories, host line, phosphor monospace), grimoire (magic/knowledge: chapters, warnings, marginalia), case_file (investigation: suspects, evidence, timeline tabs). Choose the device the character would actually carry; the theme is fiction, the mechanics are identical: device chrome (status bar, header widget, optional photo) over exclusive-accordion rows (icon, name, teasing badge) holding ordinary blocks in an internal scroll pane. Opening one row closes the others; readers excavate the character by tapping — a discovery artifact, not a container for the whole bio. Setting theme fills header defaults and seed rows only over empty/untouched values; supply your own time/place/owner/apps to override. 3–6 rows (hard cap 8); each row earns its place with a badge that teases in the theme idiom ("Draft · You ♡", "2 unread", "3 files", "read last", "14 items"). Do not duplicate the bio\'s main content inside it. Rows contain existing blocks: Messages/Ops -> chat_thread, Photos/Evidence -> gallery, Diary/Chapters -> text_panel/foldout entries, Logs/Timeline -> foldouts; nested foldouts inside rows create excavation depth. One device per bio, and not every bot needs one — restraint. Phone/communicator chrome derives from the bio palette; terminal/grimoire/case_file use fixed in-fiction surfaces. Per-row icon colors are free colors. A device may sit inside a section and sections may sit inside rows, but never a device inside a device. Photo is URL-only: placeholder:<slug> or asset:<slug>, never a real URL.',
     fields: [
       { key: 'theme', type: 'choice', label: 'Theme', purpose: 'Device skin: phone (personal), communicator (team ops), terminal (system/logs), grimoire (magic), case_file (investigation). Re-skins chrome and fills header/seed rows over untouched defaults only.', options: DEVICE_THEME_IDS },
@@ -1261,6 +1430,28 @@
     if (!def) return block;
     block.data = { ...def.defaults(), ...(block.data || {}) };
     if (block.type === 'ornament_divider') normalizeOrnamentData(block.data);
+    if (block.type === 'vitals' && Array.isArray(block.data.facts)) {
+      block.data.facts = block.data.facts.slice(0, VITALS_MAX).map(f => ({
+        ...f,
+        label: String(f.label || '').trim().slice(0, 32),
+        value: String(f.value || '').trim().slice(0, 96)
+      }));
+    }
+    if (block.type === 'timeline' && Array.isArray(block.data.entries)) {
+      block.data.entries = block.data.entries.slice(0, TIMELINE_MAX).map(e => ({
+        ...e,
+        marker: String(e.marker || '').trim().slice(0, 32),
+        title: String(e.title || '').trim().slice(0, 96)
+      }));
+    }
+    if (block.type === 'tag_pills' && Array.isArray(block.data.pills)) {
+      block.data.pills = block.data.pills.slice(0, TAG_PILLS_MAX).map(pl => ({
+        ...pl,
+        label: String(pl.label || '').trim().slice(0, 48),
+        icon: parseGlyphs(pl.icon || '').slice(0, 1).join(''),
+        link: String(pl.link || '').trim()
+      }));
+    }
     block.overrides = block.overrides || {};
     for (const field of def.fields) {
       if (field.type === 'list' && Array.isArray(block.data[field.key])) {
@@ -1394,6 +1585,15 @@
           errors.push(...validateBlock(child, `${pathPrefix}apps[${ai}].children[${ci}].`));
         });
       });
+    }
+    if (block.type === 'tag_pills' && Array.isArray(block.data.pills) && block.data.pills.length > TAG_PILLS_MAX) {
+      errors.push({ path: pathPrefix + 'pills', message: `At most ${TAG_PILLS_MAX} pills — tags are promises, keep them few and true.` });
+    }
+    if (block.type === 'timeline' && Array.isArray(block.data.entries) && block.data.entries.length > TIMELINE_MAX) {
+      errors.push({ path: pathPrefix + 'entries', message: `At most ${TIMELINE_MAX} beats — turning points, not a summary.` });
+    }
+    if (block.type === 'vitals' && Array.isArray(block.data.facts) && block.data.facts.length > VITALS_MAX) {
+      errors.push({ path: pathPrefix + 'facts', message: `At most ${VITALS_MAX} facts — scannable, not a dossier.` });
     }
     // Foldout group rule: at most one default-open per group (checked at draft level).
     // Chat rule: messages must reference an existing speaker.
@@ -1634,6 +1834,18 @@
             walkBlocks(app && app.children, ` in ${label} app "${(app && app.name) || 'App'}"`);
           });
           continue;
+        }
+        if (block.type === 'tag_pills' && !(d.pills || []).some(pl => String(pl.label || '').trim())) {
+          warnings.push({ kind: 'empty-pills', message: `Tag Pills${where} has no labeled pills and will not render.` });
+        }
+        if (block.type === 'timeline') {
+          if (!(d.entries || []).length) {
+            warnings.push({ kind: 'empty-timeline', message: `Timeline${where} has no beats and will not render.` });
+          }
+          (d.entries || []).forEach((e, i) => checkImage(e.imageUrl, e.imageAlt, e.imageDecorative, `Timeline beat ${i + 1}${where}`));
+        }
+        if (block.type === 'vitals' && !(d.facts || []).some(f => String(f.value || '').trim())) {
+          warnings.push({ kind: 'empty-vitals', message: `Vitals Grid${where} has no fact values yet.` });
         }
         if (block.type === 'text_panel' || block.type === 'image_exhibit') checkImage(d.imageUrl, d.imageAlt, d.imageDecorative, def.name + where);
         if (block.type === 'gallery') (d.cards || []).forEach((c, i) => checkImage(c.imageUrl, c.imageAlt, c.imageDecorative, `Gallery card ${i + 1}${where}`));

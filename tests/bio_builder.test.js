@@ -80,7 +80,7 @@ function sampleDraft() {
 
 test('registry contains the block menu in order', () => {
   assert.deepStrictEqual(Core.BLOCK_ORDER,
-    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'ornament_divider', 'section', 'phone']);
+    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'tag_pills', 'timeline', 'vitals', 'ornament_divider', 'section', 'phone']);
   for (const type of Core.BLOCK_ORDER) {
     const def = Core.BLOCK_TYPES[type];
     assert.ok(def.name && def.description && def.fields.length && def.defaults && def.render, type);
@@ -92,9 +92,9 @@ test('block menu groups every block exactly once, in menu order', () => {
   assert.deepStrictEqual(groups.map(g => g.id), ['structure', 'artifacts']);
   assert.deepStrictEqual(groups.map(g => g.name), ['Structure', 'Artifacts']);
   assert.deepStrictEqual(groups[0].types,
-    ['section', 'text_panel', 'foldout', 'gallery', 'nested_selector', 'image_exhibit', 'divider', 'ornament_divider']);
+    ['section', 'text_panel', 'tag_pills', 'foldout', 'gallery', 'nested_selector', 'image_exhibit', 'divider', 'ornament_divider']);
   assert.deepStrictEqual(groups[1].types,
-    ['chat_thread', 'letter', 'alert_banner', 'pull_quote', 'stat_meters', 'intake_slip', 'receipt', 'inventory', 'tracklist', 'redacted_doc', 'phone']);
+    ['chat_thread', 'letter', 'alert_banner', 'pull_quote', 'timeline', 'stat_meters', 'vitals', 'intake_slip', 'receipt', 'inventory', 'tracklist', 'redacted_doc', 'phone']);
   const grouped = groups.flatMap(g => g.types);
   assert.deepStrictEqual([...grouped].sort(), [...Core.BLOCK_ORDER].sort(),
     'every registered block in exactly one menu group');
@@ -778,6 +778,137 @@ test('device themes: skins, compatibility, non-clobbering switch', () => {
   for (const phrase of ['communicator (team ops', 'terminal (system/logs', 'grimoire (magic/knowledge',
     'case_file (investigation', 'Choose the device the character would actually carry']) {
     assert.ok(desc.includes(phrase), 'description carries theme rule: ' + phrase);
+  }
+});
+
+test('tag pills: render, link chips, styles, cap, rules', () => {
+  const d = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type: 'tag_pills', data: {
+    style: 'filled', alignment: 'center',
+    pills: [
+      { label: 'Slow Burn', icon: '🔥', link: '' },
+      { label: 'Part Two', icon: '', link: 'https://example.com/bot' },
+      { label: '  ', icon: '', link: '' },
+      { label: '<b>Dead Dove</b>', icon: '🕊️✨', link: '' }
+    ] } });
+  const html = Core.renderDraft(d);
+  assert.ok(html.includes('🔥 Slow Burn'), 'icon + label render');
+  assert.ok(html.includes('<a href="https://example.com/bot"'), 'link chip is an anchor');
+  const rawBad = { id: 'raw', type: 'tag_pills', overrides: {}, data: { pills: [
+    { label: 'X', icon: '', link: 'javascript:alert(1)' } ] } };
+  assert.ok(!Core.BLOCK_TYPES.tag_pills.render(rawBad, Core.DEFAULT_PALETTE).includes('javascript:'),
+    'bad link never renders as href even unvalidated');
+  assert.ok(html.includes('&lt;b&gt;Dead Dove&lt;/b&gt;'), 'labels escaped');
+  assert.ok(html.includes('justify-content:center') && html.includes('flex-wrap:wrap'), 'centered wrapping row');
+  assert.ok(!html.includes('class='), 'inline styles only');
+  // Cap: normalize trims to 12, direct validation errors beyond it.
+  const many = Array.from({ length: 15 }, (_, i) => ({ label: 'Tag ' + i, icon: '', link: '' }));
+  const capped = Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'tag_pills', data: { pills: many } });
+  assert.strictEqual(capped.blocks[0].data.pills.length, 12, 'normalize caps at 12');
+  const raw = { id: 'x', type: 'tag_pills', overrides: {}, data: { pills: many } };
+  assert.ok(Core.validateBlock(raw).some(e => /At most 12 pills/.test(e.message)), 'validation errors past cap');
+  // Empty pills warn and render nothing.
+  const empty = Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'tag_pills', data: { pills: [] } });
+  assert.ok(!Core.renderDraft(empty).includes('border-radius:999px'), 'empty pills render no strip');
+  assert.ok(Core.collectWarnings(empty).some(w => w.kind === 'empty-pills'));
+  const desc = Core.BLOCK_TYPES.tag_pills.description;
+  for (const phrase of ['tags are promises', 'never invent a URL', '3 to 7 pills']) {
+    assert.ok(desc.includes(phrase), 'description carries rule: ' + phrase);
+  }
+});
+
+test('timeline: rail render, images, cap, rules', () => {
+  const d = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type: 'timeline', data: {
+    eyebrow: 'Previously on', heading: 'The Long Road',
+    entries: [
+      { marker: 'YEAR 01', title: 'The Meeting', body: 'They **met** under a broken sign.', imageUrl: '', imageAlt: '', imageDecorative: false },
+      { marker: 'NOW', title: 'The Return', body: 'She is back.', imageUrl: 'placeholder:landscape', imageAlt: '', imageDecorative: true },
+      { marker: '', title: '', body: '', imageUrl: '', imageAlt: '', imageDecorative: false }
+    ] } });
+  const html = Core.renderDraft(d);
+  assert.ok(html.includes('YEAR 01') && html.includes('The Meeting'), 'marker + title render');
+  assert.ok(html.includes('<strong>met</strong>'), 'markdown-lite in beats');
+  assert.ok(html.includes('border-left:2px solid'), 'rail renders');
+  assert.ok(html.includes('placeholder-landscape.svg'), 'placeholder image resolves');
+  assert.ok(!html.includes('scroll-snap') && !html.includes('class='), 'inline only, no snap');
+  const many = Array.from({ length: 15 }, (_, i) => ({ marker: 'Y' + i, title: 'Beat ' + i, body: '' }));
+  const capped = Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'timeline', data: { entries: many } });
+  assert.strictEqual(capped.blocks[0].data.entries.length, 12, 'normalize caps at 12');
+  const raw = { id: 'x', type: 'timeline', overrides: {}, data: { entries: many } };
+  assert.ok(Core.validateBlock(raw).some(e => /At most 12 beats/.test(e.message)));
+  const empty = Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'timeline', data: { entries: [] } });
+  assert.ok(!Core.renderDraft(empty).includes('border-left:2px'), 'empty timeline renders no rail');
+  assert.ok(Core.collectWarnings(empty).some(w => w.kind === 'empty-timeline'));
+  const desc = Core.BLOCK_TYPES.timeline.description;
+  for (const phrase of ['turning point, not a summary', 'spoiler judgment', 'present tense of the opening']) {
+    assert.ok(desc.includes(phrase), 'description carries rule: ' + phrase);
+  }
+});
+
+test('vitals grid: tiles, columns, cap, rules', () => {
+  const d = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type: 'vitals', data: {
+    heading: 'Vitals', columns: '3',
+    facts: [
+      { label: 'Age', value: '34' }, { label: 'Pronouns', value: 'she/her' },
+      { label: 'Role', value: 'Field medic' }, { label: '', value: '' }
+    ] } });
+  const html = Core.renderDraft(d);
+  assert.ok(html.includes('repeat(3,minmax(0,1fr))'), 'fixed 3-column grid');
+  assert.ok(html.includes('Age') && html.includes('Field medic'), 'label/value tiles render');
+  assert.ok(!html.includes('class='), 'inline styles only');
+  const many = Array.from({ length: 15 }, (_, i) => ({ label: 'F' + i, value: 'v' + i }));
+  const capped = Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'vitals', data: { facts: many } });
+  assert.strictEqual(capped.blocks[0].data.facts.length, 12, 'normalize caps at 12');
+  const raw = { id: 'x', type: 'vitals', overrides: {}, data: { facts: many } };
+  assert.ok(Core.validateBlock(raw).some(e => /At most 12 facts/.test(e.message)));
+  const empty = Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'vitals', data: { facts: [] } });
+  assert.ok(!Core.renderDraft(empty).includes('display:grid'), 'empty vitals renders no grid');
+  assert.ok(Core.collectWarnings(empty).some(w => w.kind === 'empty-vitals'));
+  const desc = Core.BLOCK_TYPES.vitals.description;
+  for (const phrase of ['scannable facts only', 'never invented measurements', 'do not duplicate prose']) {
+    assert.ok(desc.includes(phrase), 'description carries rule: ' + phrase);
+  }
+});
+
+test('gallery layouts: bento/square/polaroid, legacy swipe/grid byte-identical', () => {
+  const mk = (layout) => ({ id: 'g1', type: 'gallery', overrides: {}, data: {
+    heading: 'Exhibits', layout, aspect: 'landscape', cropPosition: 'center', enlargeImages: false,
+    cards: [
+      { id: 'c1', imageUrl: 'https://example.com/a.webp', imageAlt: 'A', imageDecorative: false, label: 'EXHIBIT A', title: 'Arrival', caption: 'First' },
+      { id: 'c2', imageUrl: '', imageAlt: '', imageDecorative: false, label: '', title: 'Text', caption: '' }
+    ] } });
+  const render = (layout) => Core.BLOCK_TYPES.gallery.render(mk(layout), Core.DEFAULT_PALETTE);
+  // Pinned pre-change output (captured 2026-12-24 before moodboard layouts).
+  assert.strictEqual(render('swipe'), "<div style=\"margin:2px 0 8px;font-size:1.35rem;font-weight:800;line-height:1.15;color:#F4F7FB;margin:12px 0 4px\">Exhibits</div><div tabindex=\"0\" role=\"region\" aria-label=\"Exhibits\" style=\"display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity;padding:8px 4px\"><div style=\"box-sizing:border-box;flex:0 0 min(82%,250px);scroll-snap-align:start;padding:14px;border-radius:12px;background:#132238;color:#F4F7FB;border:1px solid #35C4E844;line-height:1.45;overflow-wrap:anywhere\"><img src=\"https://example.com/a.webp\" alt=\"A\" loading=\"lazy\" style=\"display:block;width:100%;height:auto;border-radius:8px;aspect-ratio:3/2;object-fit:cover;object-position:center;margin:0 0 10px\"><div style=\"color:#F4F7FB;font:700 11px monospace;letter-spacing:.18em;text-transform:uppercase\">EXHIBIT A</div><div style=\"font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px\">Arrival</div><div style=\"opacity:.85;font-size:.92rem\">First</div></div><div style=\"box-sizing:border-box;flex:0 0 min(82%,250px);scroll-snap-align:start;padding:14px;border-radius:12px;background:#132238;color:#F4F7FB;border:1px solid #35C4E844;line-height:1.45;overflow-wrap:anywhere\"><div style=\"font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px\">Text</div></div></div>");
+  assert.strictEqual(render('grid'), "<div style=\"margin:2px 0 8px;font-size:1.35rem;font-weight:800;line-height:1.15;color:#F4F7FB;margin:12px 0 4px\">Exhibits</div><div tabindex=\"0\" role=\"region\" aria-label=\"Exhibits\" style=\"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;padding:4px\"><div style=\"box-sizing:border-box;min-width:0;padding:14px;border-radius:12px;background:#132238;color:#F4F7FB;border:1px solid #35C4E844;line-height:1.45;overflow-wrap:anywhere\"><img src=\"https://example.com/a.webp\" alt=\"A\" loading=\"lazy\" style=\"display:block;width:100%;height:auto;border-radius:8px;aspect-ratio:3/2;object-fit:cover;object-position:center;margin:0 0 10px\"><div style=\"color:#F4F7FB;font:700 11px monospace;letter-spacing:.18em;text-transform:uppercase\">EXHIBIT A</div><div style=\"font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px\">Arrival</div><div style=\"opacity:.85;font-size:.92rem\">First</div></div><div style=\"box-sizing:border-box;min-width:0;padding:14px;border-radius:12px;background:#132238;color:#F4F7FB;border:1px solid #35C4E844;line-height:1.45;overflow-wrap:anywhere\"><div style=\"font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px\">Text</div></div></div>");
+  const bento = render('bento');
+  assert.ok(bento.includes('grid-column:span 2;grid-row:span 2'), 'bento hero spans 2x2');
+  assert.ok(bento.includes('aspect-ratio:1/1;object-fit:cover'), 'bento crops square');
+  const square = render('square');
+  assert.ok(square.includes('repeat(2,minmax(0,1fr))'), 'square is 2-column');
+  const polaroid = render('polaroid');
+  assert.ok(polaroid.includes('background:#FBF8F1'), 'polaroid white frame');
+  assert.ok(polaroid.includes('Arrival — First'), 'polaroid caption joins title/caption');
+  assert.ok(polaroid.includes('overflow-x:auto') && !polaroid.includes('scroll-snap'),
+    'polaroid free-scrolls, no snap');
+  for (const html of [bento, square, polaroid]) assert.ok(!html.includes('class='), 'inline only');
+  const desc = Core.BLOCK_TYPES.gallery.description;
+  for (const phrase of ['moodboard', 'captions whisper', 'do not mix document artwork']) {
+    assert.ok(desc.includes(phrase), 'description carries rule: ' + phrase);
+  }
+});
+
+test('preview controls: width presets and backgrounds wired (editor-only)', () => {
+  const tab = fs.readFileSync(path.join(__dirname, '..', 'js', 'bio_builder', 'bio_builder_tab.js'), 'utf8');
+  for (const frag of ["data-bb-width=\"tablet\"", "tablet: '768px'", "phone: '390px'",
+    'data-bb-bg="#f4f1ea"', 'data-bb-bg="#2a1e3f"', 'bb-preview-bg-custom',
+    'background:${state.previewBg}']) {
+    assert.ok(tab.includes(frag), 'preview control present: ' + frag);
   }
 });
 

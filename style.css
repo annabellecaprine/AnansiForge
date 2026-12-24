@@ -5218,7 +5218,7 @@ select.mc-universe-select:focus {
 .bb-current-bio { white-space: pre-wrap; max-height: 220px; overflow: auto; margin-top: 8px; font-size: .8rem; }
 .bb-empty { color: var(--text-muted); padding: 18px; text-align: center; }
 .bb-preview { position: sticky; top: 12px; }
-.bb-preview-head { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; font-weight: 700; }
+.bb-preview-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; font-weight: 700; }
 .bb-preview-head span { margin-right: auto; }
 #bb-preview-frame, #ba-preview-frame { width: 100%; height: 78vh; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: #1a1d27; }
 .bb-undo { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; background: var(--bg-surface-raised); border: 1px solid var(--border-accent); border-radius: var(--radius-md); padding: 10px 14px; box-shadow: var(--shadow-md); z-index: 200; }

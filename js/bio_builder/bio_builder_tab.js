@@ -30,6 +30,7 @@
       adoptionCandidate: null,   // exact-name unstaged bio component
       brokenLink: false,
       previewWidth: 'desktop',
+      previewBg: '#1a1d27',
       search: '',
       saving: false
     };
@@ -483,8 +484,9 @@
     const frame = root && root.querySelector('#bb-preview-frame');
     if (!frame) return;
     const html = state.draft.blocks.length ? Core().renderDraft(state.draft) : '';
-    if (html === lastPreviewHtml) return;
-    lastPreviewHtml = html;
+    const cacheKey = state.previewBg + '\n' + html;
+    if (cacheKey === lastPreviewHtml) return;
+    lastPreviewHtml = cacheKey;
     // Preserve preview scroll across the reload so editing low in a
     // long bio doesn't bounce the preview back to the top.
     let scrollY = 0;
@@ -492,7 +494,7 @@
     frame.onload = () => {
       try { frame.contentWindow?.scrollTo(0, scrollY); } catch (e) { /* ignore */ }
     };
-    frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:12px;background:#1a1d27;font-family:system-ui,sans-serif}</style></head><body>${Core().previewHtml(html)}</body></html>`;
+    frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:12px;background:${state.previewBg};font-family:system-ui,sans-serif}</style></head><body>${Core().previewHtml(html)}</body></html>`;
     const sizeEl = root.querySelector('#bb-html-size');
     if (sizeEl) sizeEl.textContent = html ? `Bio HTML: ${new Blob([html]).size.toLocaleString()} bytes` : '';
   }
@@ -508,6 +510,20 @@
     const copyBtn = root.querySelector('#bb-copy');
     if (saveBtn) saveBtn.disabled = empty || state.saving;
     if (copyBtn) copyBtn.disabled = empty;
+  }
+
+
+  const PREVIEW_WIDTHS = { desktop: '100%', tablet: '768px', phone: '390px' };
+  function applyPreviewFrame(frame) {
+    frame.style.width = PREVIEW_WIDTHS[state.previewWidth] || '100%';
+    frame.style.maxWidth = '100%';
+    frame.style.background = state.previewBg;
+    if (root) {
+      root.querySelectorAll('[data-bb-width]').forEach(b =>
+        b.setAttribute('aria-pressed', String(b.dataset.bbWidth === state.previewWidth)));
+      root.querySelectorAll('[data-bb-bg]').forEach(b =>
+        b.setAttribute('aria-pressed', String(b.dataset.bbBg === state.previewBg)));
+    }
   }
 
   function render() {
@@ -541,7 +557,12 @@
         <div class="bb-preview-head">
           <span>Preview (simulates JanitorAI)</span>
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-width="desktop">Desktop</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-width="tablet">Tablet</button>
           <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-width="phone">Phone</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-bg="#1a1d27" title="Dark background">Dark</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-bg="#f4f1ea" title="Light background">Light</button>
+          <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-bg="#2a1e3f" title="JanitorAI purple background">Purple</button>
+          <input type="color" id="bb-preview-bg-custom" value="${state.previewBg}" title="Custom preview background" style="width:34px;height:26px;padding:0;border:0;background:none;cursor:pointer">
         </div>
         <iframe id="bb-preview-frame" sandbox="allow-popups" title="Bio preview"></iframe>
       </div>
@@ -555,7 +576,7 @@
     updatePreview();
     updateStatusLine();
     const frame = root.querySelector('#bb-preview-frame');
-    if (frame) frame.style.width = state.previewWidth === 'phone' ? '390px' : '100%';
+    if (frame) applyPreviewFrame(frame);
     if (sampler) restoreSamplerUI();
   }
 
@@ -834,7 +855,17 @@
       if (widthBtn) {
         state.previewWidth = widthBtn.dataset.bbWidth;
         const frame = root.querySelector('#bb-preview-frame');
-        if (frame) frame.style.width = state.previewWidth === 'phone' ? '390px' : '100%';
+        if (frame) applyPreviewFrame(frame);
+        return;
+      }
+      const bgBtn = t.closest('[data-bb-bg]');
+      if (bgBtn) {
+        state.previewBg = bgBtn.dataset.bbBg;
+        const custom = root.querySelector('#bb-preview-bg-custom');
+        if (custom) custom.value = state.previewBg;
+        const frame = root.querySelector('#bb-preview-frame');
+        if (frame) applyPreviewFrame(frame);
+        updatePreview();
         return;
       }
       const preset = t.closest('[data-bb-preset]');
@@ -1086,6 +1117,13 @@
 
     root.addEventListener('input', (e) => {
       const t = e.target;
+      if (t.id === 'bb-preview-bg-custom') {
+        state.previewBg = t.value;
+        const frame = root.querySelector('#bb-preview-frame');
+        if (frame) applyPreviewFrame(frame);
+        schedulePreview();
+        return;
+      }
       if (t.id === 'bb-search') {
         state.search = t.value;
         const picker = root.querySelector('#bb-picker');
