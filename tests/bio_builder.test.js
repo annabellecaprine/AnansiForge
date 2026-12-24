@@ -80,7 +80,7 @@ function sampleDraft() {
 
 test('registry contains the block menu in order', () => {
   assert.deepStrictEqual(Core.BLOCK_ORDER,
-    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'section']);
+    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'ornament_divider', 'section']);
   for (const type of Core.BLOCK_ORDER) {
     const def = Core.BLOCK_TYPES[type];
     assert.ok(def.name && def.description && def.fields.length && def.defaults && def.render, type);
@@ -530,6 +530,71 @@ test('trusted asset manifest: parse, restore on apply, unknown refs rejected', (
   const html = Core.renderDraft(manual);
   assert.ok(html.includes('placeholder-landscape.svg') && !html.includes('popovertarget'));
   assert.ok(Core.collectWarnings(manual).some(w => w.kind === 'asset'));
+});
+
+test('ornament divider: mirroring, pair swaps, caps, presets, palette render', () => {
+  // Mirror reverses and swaps paired flourishes inward.
+  assert.strictEqual(Core.mirrorMotif('❄ ༺ ✧ 🎄 ✦ 🔔 ✦'), '✦ 🔔 ✦ 🎄 ✧ ༻ ❄');
+  assert.strictEqual(Core.mirrorMotif('✟ ༺ ☙ 🦇 ✦ 🕯 ✦'), '✦ 🕯 ✦ 🦇 ❧ ༻ ✟');
+  assert.strictEqual(Core.mirrorMotif('✧ ⟨ ◇'), '◇ ⟩ ✧');
+  assert.strictEqual(Core.mirrorMotif('« ‹ ( [ {'), '} ] ) › »');
+  // Grapheme-aware parsing: variation selectors / ZWJ stay whole.
+  assert.deepStrictEqual(Core.parseGlyphs('❄️ ✦'), ['❄️', '✦']);
+  assert.deepStrictEqual(Core.parseGlyphs('✦✧·'), ['✦', '✧', '·']);
+
+  // Defaults are the Christmas preset; render mirrors and uses palette.
+  let draft = Core.emptyDraft();
+  draft = Core.applyOperation(draft, { kind: 'addBlock', type: 'ornament_divider' });
+  const id = draft.blocks[0].id;
+  assert.strictEqual(draft.blocks[0].data.center, '⚜');
+  let html = Core.renderDraft(draft);
+  assert.ok(html.includes('clamp(10px,2.8vw,18px)'), 'raised desktop glyph ceiling');
+  assert.ok(html.includes(Core.DEFAULT_PALETTE.accent), 'palette accent, not hardcoded gold');
+  assert.ok(html.includes('linear-gradient'), 'plaque frame by default');
+  assert.ok(html.indexOf('❄') < html.indexOf('⚜') && html.lastIndexOf('❄') > html.indexOf('⚜'),
+    'motif mirrored around center');
+
+  // Preset selection fills center/motif/frame (Assistant one-field use).
+  draft = Core.applyOperation(draft, { kind: 'updateBlock', id, patch: { preset: 'minimal' } });
+  assert.strictEqual(draft.blocks[0].data.center, '❦');
+  assert.strictEqual(draft.blocks[0].data.frame, false);
+  html = Core.renderDraft(draft);
+  assert.ok(!html.includes('linear-gradient'), 'minimal is frameless');
+  for (const preset of Core.ORNAMENT_PRESETS) {
+    const d = Core.normalizeOrnamentData({ preset: preset.id });
+    assert.strictEqual(d.center, preset.center, preset.id);
+    assert.strictEqual(d.motif, preset.motif, preset.id);
+    assert.strictEqual(d.frame, preset.frame, preset.id);
+    const glyphs = Core.parseGlyphs(preset.motif);
+    assert.ok(glyphs.length >= 5 && glyphs.length <= 9, preset.id + ' motif in grammar');
+  }
+
+  // Validation caps: center one glyph, motif nine, overcomposition safe.
+  draft = Core.applyOperation(draft, { kind: 'updateBlock', id, patch: {
+    preset: 'custom', center: '⚜☠✶', motif: '✦ ✧ · ★ ☆ ✩ ✪ ✫ ✬ ✭ ✮ ✯' } });
+  assert.strictEqual(draft.blocks[0].data.center, '⚜');
+  assert.strictEqual(Core.parseGlyphs(draft.blocks[0].data.motif).length, 9);
+
+  // Editing away from an applied preset flips the selector to custom.
+  draft = Core.applyOperation(draft, { kind: 'updateBlock', id, patch: { preset: 'gothic' } });
+  assert.strictEqual(draft.blocks[0].data.center, '☠');
+  draft = Core.applyOperation(draft, { kind: 'updateBlock', id, patch: { center: '🦇' } });
+  assert.strictEqual(draft.blocks[0].data.preset, 'custom');
+
+  // Picker palette is curated and substantial; Assistant rules encoded.
+  const pickerCount = Core.ORNAMENT_GLYPH_GROUPS.reduce((n, g) => n + g.glyphs.length, 0);
+  assert.ok(pickerCount >= 60 && pickerCount <= 110, 'picker glyph count: ' + pickerCount);
+  const desc = Core.BLOCK_TYPES.ornament_divider.description;
+  for (const rule of ['LEFT side only', 'two emoji', 'custom', 'do not frame every divider']) {
+    assert.ok(desc.includes(rule), 'assistant rule: ' + rule);
+  }
+
+  // Works as a section child like any ordinary block.
+  let sectioned = Core.emptyDraft();
+  sectioned = Core.applyOperation(sectioned, { kind: 'addBlock', type: 'section', data: {
+    heading: 'CAST', children: [{ type: 'ornament_divider', data: { preset: 'nautical' } }] } });
+  assert.strictEqual(sectioned.blocks[0].data.children[0].data.center, '🧭');
+  assert.ok(Core.renderDraft(sectioned).includes('🧭'));
 });
 
 console.log(`\n${passed} tests passed.`);

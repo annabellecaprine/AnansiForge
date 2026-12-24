@@ -337,6 +337,42 @@
     </div>`;
   }
 
+  // Ornament Divider glyph picker: desktop-first, click-to-place so
+  // nobody has to type emoji. Target toggles between motif and center;
+  // placed glyphs are chips, click one to remove it. The text fields
+  // above stay plain text, so pasting glyphs still works.
+  let ornamentPickerTarget = 'motif';
+  function ornamentPickerHTML(block, prefix) {
+    const d = block.data;
+    const motif = Core().parseGlyphs(d.motif);
+    const chip = (glyph, attrs, title) =>
+      `<button class="bb-glyph-chip" ${attrs} title="${esc(title)}">${esc(glyph)}</button>`;
+    const placed = [
+      ...motif.map((g, i) => chip(g,
+        `data-bb-ornament-remove="motif:${i}" data-bb-ornament-prefix="${esc(prefix)}"`,
+        'Remove from motif')),
+      chip(d.center || '✦',
+        `data-bb-ornament-remove="center" data-bb-ornament-prefix="${esc(prefix)}"`,
+        'Center glyph — click to clear')
+    ].join('');
+    const groups = Core().ORNAMENT_GLYPH_GROUPS.map(group => `
+      <div class="bb-glyph-group"><span class="bb-glyph-group-name">${esc(group.name)}</span>
+      <span class="bb-glyph-row">${group.glyphs.map(g =>
+        `<button class="bb-glyph" data-bb-ornament-glyph="${esc(g)}" data-bb-ornament-prefix="${esc(prefix)}" title="Add ${esc(g)} to ${ornamentPickerTarget}">${esc(g)}</button>`).join('')}</span></div>`).join('');
+    return `<div class="bb-ornament-picker">
+      <div class="bb-ornament-head">
+        <span>Glyph picker</span>
+        <span class="bb-ornament-target">Add to:
+          <button class="mc-btn mc-btn-sm ${ornamentPickerTarget === 'motif' ? 'mc-btn-secondary' : 'mc-btn-ghost'}" data-bb-ornament-target="motif">Motif</button>
+          <button class="mc-btn mc-btn-sm ${ornamentPickerTarget === 'center' ? 'mc-btn-secondary' : 'mc-btn-ghost'}" data-bb-ornament-target="center">Center</button>
+        </span>
+      </div>
+      <div class="bb-ornament-placed" title="Placed glyphs — motif, then center. Click to remove.">${placed}</div>
+      <div class="bb-hint">Left motif only (${motif.length}/9) — the right side mirrors automatically. Click a placed glyph to remove it.</div>
+      ${groups}
+    </div>`;
+  }
+
   // prefix/childIndex set when rendering a block inside a section:
   // field paths stay relative to the section's data, so edits flow
   // through updateBlock on the section like any other field.
@@ -367,7 +403,8 @@
       return fieldHTML(block, field, block.data[field.key], prefix + field.key);
     }).join('');
     const extra = block.type === 'receipt'
-      ? `<div class="bb-receipt-total" data-bb-receipt-total="${esc(prefix.replace(/\.$/, ''))}">Total: <strong>${esc(Core().formatMoney(Core().receiptTotals(block.data).totalCents, String(block.data.currency ?? '$')))}</strong></div>` : '';
+      ? `<div class="bb-receipt-total" data-bb-receipt-total="${esc(prefix.replace(/\.$/, ''))}">Total: <strong>${esc(Core().formatMoney(Core().receiptTotals(block.data).totalCents, String(block.data.currency ?? '$')))}</strong></div>`
+      : block.type === 'ornament_divider' ? ornamentPickerHTML(block, prefix) : '';
     const labelInput = isChild
       ? `<input class="bb-block-label" type="text" data-bb-child-label="${childIndex}" value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">`
       : `<input class="bb-block-label" type="text" data-bb-block-label value="${esc(block.label || '')}" placeholder="label…" title="Editor-only label for this block; never exported" maxlength="80">`;
@@ -777,6 +814,45 @@
         return;
       }
       if (!blockId) return;
+
+      // Ornament Divider picker clicks. Prefix addresses the block's
+      // data inside the top-level block ('' or 'children.N.'), so the
+      // same handler serves section children.
+      const ornamentTargetBtn = t.closest('[data-bb-ornament-target]');
+      if (ornamentTargetBtn) {
+        ornamentPickerTarget = ornamentTargetBtn.dataset.bbOrnamentTarget;
+        renderBlocks();
+        return;
+      }
+      const ornamentGlyph = t.closest('[data-bb-ornament-glyph]');
+      const ornamentRemove = t.closest('[data-bb-ornament-remove]');
+      if (ornamentGlyph || ornamentRemove) {
+        const el = ornamentGlyph || ornamentRemove;
+        const prefix = el.dataset.bbOrnamentPrefix || '';
+        const block = state.draft.blocks.find(b => b.id === blockId);
+        const data = Core().clone(block.data);
+        const target = prefix ? getPath(data, prefix.replace(/\.$/, '')).data : data;
+        if (ornamentGlyph) {
+          if (ornamentPickerTarget === 'center') {
+            target.center = ornamentGlyph.dataset.bbOrnamentGlyph;
+          } else {
+            const glyphs = Core().parseGlyphs(target.motif);
+            if (glyphs.length >= 9) { toast('Motif is capped at 9 glyphs.', 'error'); return; }
+            glyphs.push(ornamentGlyph.dataset.bbOrnamentGlyph);
+            target.motif = glyphs.join(' ');
+          }
+        } else if (ornamentRemove.dataset.bbOrnamentRemove === 'center') {
+          target.center = '';
+        } else {
+          const glyphs = Core().parseGlyphs(target.motif);
+          glyphs.splice(Number(ornamentRemove.dataset.bbOrnamentRemove.split(':')[1]), 1);
+          target.motif = glyphs.join(' ');
+        }
+        target.preset = 'custom';
+        target.presetApplied = '';
+        applyOp({ kind: 'updateBlock', id: blockId, patch: data });
+        return;
+      }
 
       if (t.closest('[data-bb-move]')) {
         const dir = Number(t.closest('[data-bb-move]').dataset.bbMove);

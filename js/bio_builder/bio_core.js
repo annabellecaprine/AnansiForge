@@ -779,6 +779,117 @@
     }
   });
 
+  // ─── Ornament Divider ─────────────────────────────────────────────────
+  // Symmetric mirrored glyph strings flanking one center glyph.
+  // Verified on JanitorAI desktop + mobile 2026-12-24 (flex +
+  // space-around + clamp() all survive). Only the LEFT motif is stored;
+  // the right side is derived by mirroring, so hand/Assistant-built
+  // dividers can never come out lopsided.
+
+  const ORNAMENT_PRESETS = [
+    { id: 'christmas', name: 'Christmas', center: '⚜', motif: '❄ ༺ ✧ 🎄 ✦ 🔔 ✦', frame: true },
+    { id: 'gothic', name: 'Gothic', center: '☠', motif: '✟ ༺ ☙ 🦇 ✦ 🕯 ✦', frame: true },
+    { id: 'minimal', name: 'Minimal', center: '❦', motif: '· ✧ · ✦ · ✧ ·', frame: false },
+    { id: 'nautical', name: 'Nautical', center: '🧭', motif: '≈ ༺ ✧ 🐚 ✦ ⚓ ✦', frame: true },
+    { id: 'sci-fi', name: 'Sci-fi', center: '✶', motif: '✧ ⟨ ◇ 🛰 ✦ ☄ ✦', frame: true },
+    { id: 'floral', name: 'Floral', center: '❀', motif: '✿ ༺ ❧ 🌸 ✦ 🦋 ✦', frame: true },
+    { id: 'celestial', name: 'Celestial', center: '☀', motif: '☾ ༺ ✧ 🌙 ✦ ☄ ✦', frame: true },
+    { id: 'royal', name: 'Royal', center: '♛', motif: '♜ ༺ ✧ 👑 ✦ ⚜ ✦', frame: true },
+    { id: 'western', name: 'Western', center: '⭐', motif: '★ ༺ ✧ 🌵 ✦ 🐎 ✦', frame: true }
+  ];
+
+  // Curated picker palette for the editor: glyphs that stay legible at
+  // divider size. Anything outside it can still be pasted into the fields.
+  const ORNAMENT_GLYPH_GROUPS = [
+    { name: 'Stars & sparks', glyphs: ['✦', '✧', '✶', '✴', '★', '☆', '✩', '✰', '✴️', '⭐', '🌟', '✨', '💫'] },
+    { name: 'Flourishes', glyphs: ['༺', '༻', '❦', '❧', '☙', '⟨', '⟩', '«', '»', '‹', '›', '❨', '❩', '〜', '≈', '∿', '·', '•', '◆', '◇'] },
+    { name: 'Nature', glyphs: ['❄', '🌸', '🌿', '🍃', '🌙', '☾', '☀', '🦋', '🐚', '🌵', '🔥', '💧', '🌊', '🦇', '🐎', '🕊'] },
+    { name: 'Objects', glyphs: ['🎄', '🔔', '🕯', '⚓', '🧭', '🛰', '☄', '👑', '🗝', '⚔', '🛡', '📜', '🎵', '🔮', '💀', '🪶'] },
+    { name: 'Symbols', glyphs: ['⚜', '☠', '✟', '♛', '♜', '♞', '☯', '☮', '⚖', '⚙', '⬢', '⬣', '◉', '◎', '✚', '☥'] }
+  ];
+
+  // Paired glyphs swap when mirrored so flourishes face inward.
+  const ORNAMENT_MIRROR_PAIRS = {
+    '༺': '༻', '༻': '༺', '⟨': '⟩', '⟩': '⟨', '☙': '❧', '❧': '☙',
+    '«': '»', '»': '«', '‹': '›', '›': '‹', '(': ')', ')': '(',
+    '[': ']', ']': '[', '{': '}', '}': '{', '❨': '❩', '❩': '❨',
+    '❪': '❫', '❫': '❪', '❬': '❭', '❭': '❬', '❮': '❯', '❯': '❮',
+    '⟦': '⟧', '⟧': '⟦', '⟬': '⟭', '⟭': '⟬', '〈': '〉', '〉': '〈',
+    '《': '》', '》': '《', '「': '」', '」': '「', '『': '』', '』': '『',
+    '【': '】', '】': '【', '〔': '〕', '〕': '〔', '←': '→', '→': '←',
+    '⇐': '⇒', '⇒': '⇐', '◀': '▶', '▶': '◀', '◁': '▷', '▷': '◁',
+    '☜': '☞', '☞': '☜', '⟵': '⟶', '⟶': '⟵'
+  };
+
+  // Split a glyph string into grapheme clusters (emoji with variation
+  // selectors / ZWJ sequences stay whole). Whitespace separates tokens;
+  // unspaced runs split per grapheme.
+  function parseGlyphs(value) {
+    const src = String(value ?? '').trim();
+    if (!src) return [];
+    const segment = (s) => {
+      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+        return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)]
+          .map(part => part.segment);
+      }
+      return Array.from(s);
+    };
+    return src.split(/\s+/).flatMap(segment).filter(g => g.trim());
+  }
+
+  function mirrorMotif(motif) {
+    return parseGlyphs(motif).slice(0, 9).reverse()
+      .map(g => ORNAMENT_MIRROR_PAIRS[g] || g).join(' ');
+  }
+
+  // Normalize ornament data in place: preset application, one-glyph
+  // center, motif capped at 9. Editing any field away from the applied
+  // preset flips preset to 'custom' so the selector never lies.
+  function normalizeOrnamentData(data) {
+    const preset = ORNAMENT_PRESETS.find(p => p.id === data.preset);
+    if (preset && data.presetApplied !== preset.id) {
+      data.center = preset.center;
+      data.motif = preset.motif;
+      data.frame = preset.frame;
+      data.presetApplied = preset.id;
+    }
+    data.center = parseGlyphs(data.center)[0] || '';
+    data.motif = parseGlyphs(data.motif).slice(0, 9).join(' ');
+    data.frame = data.frame !== false;
+    if (preset && data.presetApplied === preset.id &&
+        (data.center !== preset.center || data.motif !== preset.motif || data.frame !== preset.frame)) {
+      data.preset = 'custom';
+      data.presetApplied = '';
+    }
+    if (!preset) { data.preset = 'custom'; data.presetApplied = ''; }
+    return data;
+  }
+
+  registerBlock({
+    type: 'ornament_divider', name: 'Ornament Divider', thumbnail: '⚜',
+    description: 'Decorative symmetric divider: mirrored ornament glyphs flanking one large center glyph, optionally in a gradient plaque frame. Verified rendering on JanitorAI desktop and mobile. Grammar: center is exactly ONE iconic glyph (⚜ ☠ 🧭 ✶ ❦) — the focal point; motif is 5–9 glyphs for the LEFT side only, never supply both sides (the right side auto-mirrors, paired flourishes like ༺/⟨/☙ swap correctly). Alternate small texture glyphs (✧ ✦ ·) with larger accents for rhythm, e.g. "❄ ༺ ✧ 🎄 ✦ 🔔 ✦". At most two emoji per side — emoji render full-color and fight the palette. Match the motif to the bot\'s world (anchors nautical, bats gothic, satellites sci-fi): a divider is tiny set dressing. Frame for major section breaks, frameless (frame:false) for breathing room within a section; do not frame every divider. Colors come from the bio palette automatically. Presets (set preset to the id and center/motif/frame fill in): christmas, gothic, minimal (frameless), nautical, sci-fi, floral, celestial, royal, western. Prefer a preset when one fits; use preset:"custom" with explicit center/motif/frame when the theme is uncovered or tweaking a preset. Overlong motifs are capped at 9 glyphs and center truncated to one, so layout cannot break.',
+    fields: [
+      { key: 'preset', type: 'choice', label: 'Preset', purpose: 'One-click complete set; fills center, motif, and frame. Choose custom to build your own with the picker or by pasting glyphs.', options: ['custom', ...ORNAMENT_PRESETS.map(p => p.id)] },
+      { key: 'center', type: 'text', label: 'Center glyph', purpose: 'Exactly one iconic glyph, e.g. ⚜. Extra glyphs are truncated.' },
+      { key: 'motif', type: 'text', label: 'Motif (left side, 5–9 glyphs)', purpose: 'Space-separated glyphs for the left side only; the right side auto-mirrors. Capped at 9.' },
+      { key: 'frame', type: 'toggle', label: 'Plaque frame', purpose: 'Gradient plaque for major section breaks; off for a minimal frameless divider.' }
+    ],
+    defaults: () => ({ preset: 'christmas', presetApplied: 'christmas', center: '⚜', motif: '❄ ༺ ✧ 🎄 ✦ 🔔 ✦', frame: true }),
+    render(block, palette) {
+      const d = normalizeOrnamentData({ ...block.data });
+      const p = palette;
+      const left = parseGlyphs(d.motif).slice(0, 9);
+      const right = parseGlyphs(mirrorMotif(d.motif));
+      const side = (glyphs) =>
+        `<span style="flex:1 1 0;min-width:0;display:flex;justify-content:space-around;align-items:center;white-space:nowrap;font-size:clamp(10px,2.8vw,18px);line-height:1">${glyphs.map(g => `<span>${esc(g)}</span>`).join('')}</span>`;
+      const center = `<span style="flex:0 0 auto;color:${p.text};font-family:Georgia,serif;font-size:clamp(26px,7vw,36px);line-height:1;padding:0 4px;text-shadow:${p.accent}99 0 0 7px">${esc(d.center || '✦')}</span>`;
+      const frameStyle = d.frame
+        ? `padding:10px 6px;background:linear-gradient(${p.panel},${p.background});border:1px solid ${p.accent};border-radius:12px;box-shadow:rgba(0,0,0,.34) 0 5px 14px,rgba(0,0,0,.45) 0 0 11px inset;`
+        : 'padding:6px;';
+      return `<div style="box-sizing:border-box;width:100%;margin:16px 0;${frameStyle}display:flex;align-items:center;justify-content:center;gap:3px;overflow:hidden;color:${p.accent}">${side(left)}${center}${side(right)}</div>`;
+    }
+  });
+
   registerBlock({
     type: 'section', name: 'Section', thumbnail: '🗂',
     description: 'A collapsible container holding other blocks inside one expandable section — intelligence folders, ensemble rosters, equipment catalogues, lore collections. Children are ordinary blocks (no section inside a section).',
@@ -847,6 +958,7 @@
     const def = BLOCK_TYPES[block.type];
     if (!def) return block;
     block.data = { ...def.defaults(), ...(block.data || {}) };
+    if (block.type === 'ornament_divider') normalizeOrnamentData(block.data);
     block.overrides = block.overrides || {};
     for (const field of def.fields) {
       if (field.type === 'list' && Array.isArray(block.data[field.key])) {
@@ -1498,6 +1610,11 @@
     applyProposal,
     diffSummary,
     receiptTotals,
+    ORNAMENT_PRESETS,
+    ORNAMENT_GLYPH_GROUPS,
+    parseGlyphs,
+    mirrorMotif,
+    normalizeOrnamentData,
     parseMoneyToCents,
     formatMoney
   };
