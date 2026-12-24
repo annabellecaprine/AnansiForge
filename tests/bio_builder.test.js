@@ -80,7 +80,7 @@ function sampleDraft() {
 
 test('registry contains the block menu in order', () => {
   assert.deepStrictEqual(Core.BLOCK_ORDER,
-    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'tag_pills', 'timeline', 'vitals', 'ornament_divider', 'section', 'phone']);
+    ['text_panel', 'foldout', 'gallery', 'nested_selector', 'chat_thread', 'intake_slip', 'image_exhibit', 'receipt', 'divider', 'stat_meters', 'alert_banner', 'content_warning', 'letter', 'pull_quote', 'tracklist', 'redacted_doc', 'inventory', 'tag_pills', 'timeline', 'vitals', 'ornament_divider', 'section', 'phone']);
   for (const type of Core.BLOCK_ORDER) {
     const def = Core.BLOCK_TYPES[type];
     assert.ok(def.name && def.description && def.fields.length && def.defaults && def.render, type);
@@ -94,7 +94,7 @@ test('block menu groups every block exactly once, in menu order', () => {
   assert.deepStrictEqual(groups[0].types,
     ['section', 'text_panel', 'tag_pills', 'foldout', 'gallery', 'nested_selector', 'image_exhibit', 'divider', 'ornament_divider']);
   assert.deepStrictEqual(groups[1].types,
-    ['chat_thread', 'letter', 'alert_banner', 'pull_quote', 'timeline', 'stat_meters', 'vitals', 'intake_slip', 'receipt', 'inventory', 'tracklist', 'redacted_doc', 'phone']);
+    ['chat_thread', 'letter', 'alert_banner', 'content_warning', 'pull_quote', 'timeline', 'stat_meters', 'vitals', 'intake_slip', 'receipt', 'inventory', 'tracklist', 'redacted_doc', 'phone']);
   const grouped = groups.flatMap(g => g.types);
   assert.deepStrictEqual([...grouped].sort(), [...Core.BLOCK_ORDER].sort(),
     'every registered block in exactly one menu group');
@@ -1288,6 +1288,76 @@ test('guide standalone: shareable page mounts renderer without app boot', () => 
   assert.ok(/body\.guide-standalone \{[\s\S]{0,400}?overflow:\s*visible/.test(css), 'standalone body does not trap scroll');
   const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(!indexHtml.includes('guide-standalone'), 'in-app page keeps app viewport lock');
+});
+
+test('content warning: checked-only grouping, auto title, commentary/footer, never concealed', () => {
+  const mk = (data) => Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'content_warning', data });
+  // Example-equivalent: Violence + War, HYDRA disclaimer as footer.
+  const html = Core.renderDraft(mk({
+    checked: ['war-themes', 'violence'],
+    footer: 'In no way should this bot be interpreted as an endorsement of HYDRA, its actions, or its ideals.'
+  }));
+  assert.ok(html.includes('⚠ DEAD DOVE WARNING'), 'auto Dead Dove title');
+  assert.ok(html.includes('<strong>Violence and Abuse:</strong> Violence, graphic or non-graphic.'));
+  assert.ok(html.includes('<strong>War and Exploitation:</strong> War themes.'));
+  assert.ok(html.indexOf('Violence and Abuse') < html.indexOf('War and Exploitation'),
+    'catalog order regardless of checked order');
+  assert.ok(!html.includes('Sexual consent') && !html.includes('Murder'),
+    'unchecked categories and items omitted entirely');
+  assert.ok(html.includes('background:#E9DEC3') && html.includes('#9C3028'),
+    'parchment example colors');
+  assert.ok(html.includes('exercise their own judgment'), 'default judgment paragraph');
+  assert.ok(html.includes('endorsement of HYDRA'), 'footer disclaimer');
+  assert.ok(!/<details|<summary/.test(html), 'no collapse/conceal markup, ever');
+
+  // Content-warning-only items title as CONTENT WARNING; fetish
+  // groups from both severities merge into one line.
+  const cw = Core.renderDraft(mk({ checked: ['infidelity', 'watersports'] }));
+  assert.ok(cw.includes('⚠ CONTENT WARNING') && !cw.includes('DEAD DOVE'));
+  const merged = Core.renderDraft(mk({ checked: ['vore', 'watersports'] }));
+  assert.strictEqual(merged.split('<strong>Explicit fetish content:</strong>').length - 1, 1,
+    'same-label groups merge');
+  assert.ok(merged.includes('Vore, Watersports.'));
+
+  // Forced titles render as forced but warn when they misstate.
+  const forced = mk({ checked: ['infidelity'], titleMode: 'dead_dove' });
+  assert.ok(Core.renderDraft(forced).includes('DEAD DOVE WARNING'));
+  assert.ok(Core.collectWarnings(forced).some(w => w.kind === 'warning-title'));
+  const understated = mk({ checked: ['murder'], titleMode: 'content_warning' });
+  assert.ok(Core.collectWarnings(understated).some(w => w.kind === 'warning-title'));
+
+  // Empty warns and does not render; custom-only is allowed.
+  const empty = mk({});
+  assert.ok(!Core.renderDraft(empty).includes('WARNING'));
+  assert.ok(Core.collectWarnings(empty).some(w => w.kind === 'empty-content-warning'));
+  const customOnly = Core.renderDraft(mk({
+    customItems: '**Body horror:** transformation sequences.',
+    commentary: 'Played for dread, never for shock value.'
+  }));
+  assert.ok(customOnly.includes('<strong>Body horror:</strong> transformation sequences.'));
+  assert.ok(customOnly.includes('Played for dread'), 'commentary renders');
+  assert.ok(customOnly.includes('⚠ CONTENT WARNING'), 'custom-only auto title');
+
+  // Styles + validation + normalization.
+  assert.ok(Core.renderDraft(mk({ checked: ['murder'], style: 'dark' })).includes('#E05252'));
+  assert.ok(Core.renderDraft(mk({ checked: ['murder'], style: 'palette' }))
+    .includes(Core.DEFAULT_PALETTE.panel));
+  assert.throws(() => mk({ checked: ['not-a-theme'] }), /unknown warning item id/);
+  const normalized = mk({ checked: ['violence', 'violence', 'murder'] });
+  assert.deepStrictEqual(normalized.blocks[0].data.checked, ['murder', 'violence'],
+    'deduped into catalog order');
+
+  // Assistant grammar: last block, hard-coded themes only, no conceal.
+  const desc = Core.BLOCK_TYPES.content_warning.description;
+  assert.ok(/LAST block/.test(desc) && /hard-coded/.test(desc) && /never bury/.test(desc));
+  const checkedField = Core.BLOCK_TYPES.content_warning.fields.find(f => f.key === 'checked');
+  assert.ok(checkedField.purpose.includes('violence (Violence, graphic or non-graphic)'),
+    'Assistant sees item ids');
+  const assistant = fs.readFileSync(
+    path.join(__dirname, '..', 'js', 'bio_builder', 'bio_assistant_tab.js'), 'utf8');
+  assert.ok(assistant.includes('content_warning block as the FINAL block'),
+    'Assistant prompt: final block placement');
 });
 
 console.log('\n' + passed + ' tests passed.');

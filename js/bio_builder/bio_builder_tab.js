@@ -425,6 +425,26 @@
     switch (field.type) {
       case 'markdown':
         return `<label class="bb-field">${label}<textarea ${idAttr} rows="4" placeholder="Markdown-lite: **bold**, *italic*, [label](https://…)">${esc(value || '')}</textarea></label>`;
+      case 'checklist': {
+        // Content Warning criteria tree: Dead Dove groups first, then
+        // content-warning-only groups, each labeled. Checked ids are
+        // the stored value; toggling rewrites the whole array.
+        const selected = new Set(Array.isArray(value) ? value : []);
+        const groups = Core().CONTENT_WARNING_GROUPS || [];
+        let lastSeverity = '';
+        const body = groups.map(group => {
+          const head = group.severity !== lastSeverity
+            ? `<div class="bb-checklist-severity">${group.severity === 'dead_dove'
+                ? 'Dead Dove — warning required' : 'Content warning — required, not Dead Dove'}</div>` : '';
+          lastSeverity = group.severity;
+          const boxes = group.items.map(item =>
+            `<label class="bb-checklist-item"><input type="checkbox" data-bb-cw-path="${esc(path)}" data-bb-cw-item="${esc(item.id)}" ${selected.has(item.id) ? 'checked' : ''}> ${esc(item.label)}</label>`).join('');
+          return `${head}<div class="bb-checklist-group"><div class="bb-checklist-group-name">${esc(group.label)}</div><div class="bb-checklist-items">${boxes}</div></div>`;
+        }).join('');
+        return `<div class="bb-field"><span class="bb-field-label">${esc(field.label)}</span>` +
+          `<div class="bb-hint">Check only themes hard-coded or mentioned in the bot. Only checked items render; the panel is always fully visible. Place this block last in the bio.</div>` +
+          `<div class="bb-checklist">${body}</div></div>`;
+      }
       case 'toggle':
         return `<label class="bb-field bb-field--toggle"${field.purpose ? ` title="${esc(field.purpose)}"` : ''}><input type="checkbox" ${idAttr} ${value ? 'checked' : ''}> ${esc(field.label)}</label>`;
       case 'choice': {
@@ -1324,6 +1344,16 @@
       }
       if (t.dataset.bbOverride) {
         applyOp({ kind: 'setOverride', id: blockId, token: t.dataset.bbOverride, value: t.value.toUpperCase() }, false);
+        return;
+      }
+      if (t.dataset.bbCwItem) {
+        const block = state.draft.blocks.find(b => b.id === blockId);
+        const cwPath = t.dataset.bbCwPath;
+        const current = getPath(block.data, cwPath) || [];
+        const next = t.checked
+          ? [...current, t.dataset.bbCwItem]
+          : current.filter(id => id !== t.dataset.bbCwItem);
+        updateBlockField(blockId, cwPath, next);
         return;
       }
       const path = t.dataset.bbField;

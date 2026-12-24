@@ -582,7 +582,7 @@
     type: 'intake_slip',
     name: 'Intake Slip',
     thumbnail: '🧾',
-    menuGroup: 'artifacts', menuOrder: 8,
+    menuGroup: 'artifacts', menuOrder: 9,
     description: 'A paper evidence/intake slip: heading, label/value rows, optional torn edge. Readable as a plain rectangle if the edge effect is stripped.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Slip title, e.g. EVIDENCE INTAKE.' },
@@ -669,7 +669,7 @@
     type: 'receipt',
     name: 'Receipt',
     thumbnail: '🧮',
-    menuGroup: 'artifacts', menuOrder: 9,
+    menuGroup: 'artifacts', menuOrder: 10,
     description: 'An itemized paper receipt: quantity × item × unit price lines with a computed total. Negative lines are comps/discounts. No tax or tip machinery.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Receipt title, e.g. BAR TAB.' },
@@ -731,7 +731,7 @@
   const headingHtml = (text, p) => text ? `<div style="${headingStyle(p)}">${esc(text)}</div>` : '';
 
   registerBlock({
-    type: 'stat_meters', name: 'Stat Meters', thumbnail: '📊', menuGroup: 'artifacts', menuOrder: 6,
+    type: 'stat_meters', name: 'Stat Meters', thumbnail: '📊', menuGroup: 'artifacts', menuOrder: 7,
     description: 'Labeled stat bars with numeric readouts — Marvel Power Grid energy. Use for powers, threat levels, condition, reputation. Subject image placement (imagePosition): left/right (portrait column), top/bottom (banner), or none (hides the image, keeps URL/alt).',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
@@ -796,6 +796,155 @@
     }
   });
 
+  // ─── Content Warning ──────────────────────────────────────────────────
+  // JanitorAI Dead Dove / content-warning criteria as a checkbox tree
+  // (help.janitorai.com, fetched 2026-12-24). Warnings must be visible,
+  // clear, and specific, and reviewable before use — so this block has
+  // NO foldout/collapse/hidden variant by design, and only checked
+  // items render. Placement: last block in the bio (Bradley's ruling,
+  // 2026-12-24) — the bio ends on the warning, nothing after it.
+  const CONTENT_WARNING_GROUPS = [
+    { id: 'sexual-consent', label: 'Sexual consent', severity: 'dead_dove', items: [
+      { id: 'sexual-assault', label: 'Sexual assault (SA)' },
+      { id: 'non-consensual', label: 'Non-consensual (Non-con)' },
+      { id: 'dubious-consent', label: 'Dubious consent (Dub-con)' },
+      { id: 'consensual-non-consent', label: 'Consensual non-consent (CNC)' }
+    ] },
+    { id: 'violence-abuse', label: 'Violence and Abuse', severity: 'dead_dove', items: [
+      { id: 'murder', label: 'Murder' },
+      { id: 'violence', label: 'Violence, graphic or non-graphic' },
+      { id: 'domestic-violence', label: 'Domestic violence' },
+      { id: 'physical-abuse', label: 'Physical abuse' },
+      { id: 'psychological-abuse', label: 'Psychological or emotional abuse' },
+      { id: 'torture', label: 'Torture' },
+      { id: 'cannibalism', label: 'Cannibalism' }
+    ] },
+    { id: 'self-harm-mental-health', label: 'Self-harm and Mental Health', severity: 'dead_dove', items: [
+      { id: 'self-harm', label: 'Self-harm' },
+      { id: 'suicide', label: 'Suicide or suicidal ideation' },
+      { id: 'eating-disorders', label: 'Eating disorders' },
+      { id: 'ptsd', label: 'PTSD' }
+    ] },
+    { id: 'fetish-dead-dove', label: 'Explicit fetish content', severity: 'dead_dove', items: [
+      { id: 'vore', label: 'Vore' },
+      { id: 'bloodplay', label: 'Bloodplay' }
+    ] },
+    { id: 'discrimination', label: 'Discrimination', severity: 'dead_dove', items: [
+      { id: 'sexism', label: 'Misogyny/Misandry/Sexism' },
+      { id: 'homophobia', label: 'Homophobia (internalized or not)' },
+      { id: 'racism', label: 'Racism (fantastical or not)' },
+      { id: 'xenophobia', label: 'Xenophobia (fantastical or not)' },
+      { id: 'transphobia', label: 'Transphobia (internalized or not)' },
+      { id: 'other-discrimination', label: 'Any other discrimination based on protected characteristics' }
+    ] },
+    { id: 'war-exploitation', label: 'War and Exploitation', severity: 'dead_dove', items: [
+      { id: 'war-themes', label: 'War themes' },
+      { id: 'slavery', label: 'Slavery or forced servitude' },
+      { id: 'forced-prostitution', label: 'Forced prostitution and/or sexual exploitation' }
+    ] },
+    { id: 'crime', label: 'Crime and Criminal Activity', severity: 'dead_dove', items: [
+      { id: 'organized-crime', label: 'Organized crime (gangs, mafia, yakuza, etc.)' },
+      { id: 'criminal-acts', label: 'Any specific criminal acts or environments' }
+    ] },
+    { id: 'fetish-content-warning', label: 'Explicit fetish content', severity: 'content_warning', items: [
+      { id: 'watersports', label: 'Watersports' },
+      { id: 'scat', label: 'Scat' },
+      { id: 'fart-content', label: 'Fart-related content' },
+      { id: 'abdl', label: 'ABDL' },
+      { id: 'age-play', label: 'Age play' }
+    ] },
+    { id: 'relationships', label: 'Relationships', severity: 'content_warning', items: [
+      { id: 'infidelity', label: 'Infidelity or cheating' },
+      { id: 'fauxcest', label: 'Fauxcest (adopcest, stepcest)' }
+    ] }
+  ];
+  const CONTENT_WARNING_ITEM_IDS = new Set(
+    CONTENT_WARNING_GROUPS.flatMap(g => g.items.map(i => i.id)));
+  const CONTENT_WARNING_CUSTOM_MAX = 12;
+  const CW_DEFAULT_INTRO = 'The following content may be present:';
+  const CW_DEFAULT_JUDGMENT = 'While additional potentially triggering content may arise incidentally from the setting or player-directed storytelling, the themes listed above are explicitly accounted for in the bot\'s design. Individuals wishing to enjoy this bot are encouraged to exercise their own judgment regarding the stories they choose to explore.';
+
+  // Checked ids in catalog order, unknown ids dropped, duplicates gone.
+  function normalizeCheckedWarnings(value) {
+    const set = new Set(Array.isArray(value) ? value : []);
+    return CONTENT_WARNING_GROUPS.flatMap(g => g.items.map(i => i.id)).filter(id => set.has(id));
+  }
+  function hasDeadDoveItems(checked) {
+    const set = new Set(normalizeCheckedWarnings(checked));
+    return CONTENT_WARNING_GROUPS.some(g => g.severity === 'dead_dove' &&
+      g.items.some(i => set.has(i.id)));
+  }
+  // Auto: Dead Dove title iff any Dead Dove item is checked.
+  function contentWarningTitle(data) {
+    const mode = data && data.titleMode;
+    if (mode === 'dead_dove') return 'DEAD DOVE WARNING';
+    if (mode === 'content_warning') return 'CONTENT WARNING';
+    return hasDeadDoveItems(data && data.checked) ? 'DEAD DOVE WARNING' : 'CONTENT WARNING';
+  }
+  function customWarningLines(data) {
+    return String((data && data.customItems) || '').split(/\r?\n/)
+      .map(l => l.trim()).filter(Boolean).slice(0, CONTENT_WARNING_CUSTOM_MAX);
+  }
+  // Item-id catalog for the Assistant: it emits ids, never labels.
+  const cwChecklistPurpose = 'Array of checked item ids (ids only, never labels). ' +
+    CONTENT_WARNING_GROUPS.map(g =>
+      `${g.severity === 'dead_dove' ? 'Dead Dove' : 'Content Warning'} — ${g.label}: ` +
+      g.items.map(i => `${i.id} (${i.label})`).join(', ')).join('. ') + '.';
+
+  registerBlock({
+    type: 'content_warning', name: 'Content Warning', thumbnail: '🕊️', menuGroup: 'artifacts', menuOrder: 4,
+    description: 'JanitorAI Dead Dove / content-warning panel with a checkbox tree of the official criteria categories. Only checked items render, grouped by category. Grammar: place this as the LAST block in the bio — the bio ends on the warning, with nothing after it. Check ONLY themes hard-coded or explicitly mentioned in the bot definition (personality, scenario, lore, openings); a theme that could merely arise from player direction does not get checked, and absent themes never get warned for — over-warning is its own dishonesty. Warnings stay visible, clear, and specific: this block deliberately has no foldout or hidden variant, never bury it inside a section or device pane, and never soften item labels into euphemisms. titleMode auto titles it DEAD DOVE WARNING when any Dead Dove item is checked and CONTENT WARNING otherwise; leave auto unless the user directs otherwise — a Dead Dove title with no Dead Dove items, or a plain Content Warning title over Dead Dove items, both misstate the bot. Themes needing a warning that the criteria list does not name go in customItems, one specific line each. commentary is free space for context (what the warning does and does not cover, how the bot handles the material); footer is an optional closing line such as an endorsement disclaimer ("In no way should this bot be interpreted as an endorsement of …"). Keep the default judgment paragraph unless the user rewrites it. Style: parchment is the classic warning panel; palette follows the bio; dark is a dark panel with a red accent. If no criteria theme is present in the bot, omit this block entirely.',
+    fields: [
+      { key: 'style', type: 'choice', label: 'Style', purpose: 'Parchment Alert (classic), Palette (follows the bio palette), or Dark Warning.', options: ['parchment', 'palette', 'dark'] },
+      { key: 'titleMode', type: 'choice', label: 'Title', purpose: 'Auto: DEAD DOVE WARNING when any Dead Dove item is checked, CONTENT WARNING otherwise. Force only with intent.', options: ['auto', 'dead_dove', 'content_warning'] },
+      { key: 'intro', type: 'text', label: 'Intro line', purpose: 'Line above the category list.' },
+      { key: 'checked', type: 'checklist', label: 'Warning items', purpose: cwChecklistPurpose },
+      { key: 'customItems', type: 'markdown', label: 'Additional warnings (one per line)', purpose: 'Specific warnings the criteria list does not name, one per line. Markdown-lite; **Label:** text reads like the grouped lines.' },
+      { key: 'judgment', type: 'markdown', label: 'Judgment paragraph', purpose: 'Closing guidance paragraph. Blank omits it.' },
+      { key: 'commentary', type: 'markdown', label: 'Commentary (optional)', purpose: 'Free space for anything else: context, scope, how the material is handled.' },
+      { key: 'footer', type: 'markdown', label: 'Footer / disclaimer (optional)', purpose: 'Closing line, e.g. an endorsement disclaimer. Rendered bold after a rule.' }
+    ],
+    defaults: () => ({ style: 'parchment', titleMode: 'auto', intro: CW_DEFAULT_INTRO,
+      checked: [], customItems: '', judgment: CW_DEFAULT_JUDGMENT, commentary: '', footer: '' }),
+    render(block, palette) {
+      const d = block.data;
+      const checked = new Set(normalizeCheckedWarnings(d.checked));
+      const custom = customWarningLines(d);
+      if (!checked.size && !custom.length) return ''; // empty: warned in editor
+      const skins = {
+        parchment: { bg: '#E9DEC3', ink: '#302B21', accent: '#9C3028', soft: '#C8B58F' },
+        palette: { bg: palette.panel, ink: palette.text, accent: palette.accent, soft: palette.accent + '66' },
+        dark: { bg: '#1C1214', ink: '#F5E9E9', accent: '#E05252', soft: '#5A2E2E' }
+      };
+      const skin = skins[d.style] || skins.parchment;
+      // Grouped lines; same-label groups (explicit fetish, both
+      // severities) merge into one line.
+      const lines = [];
+      for (const group of CONTENT_WARNING_GROUPS) {
+        const items = group.items.filter(i => checked.has(i.id)).map(i => i.label);
+        if (!items.length) continue;
+        const existing = lines.find(l => l.label === group.label);
+        if (existing) existing.items.push(...items);
+        else lines.push({ label: group.label, items });
+      }
+      const groupHtml = lines.map(l =>
+        `<p style="margin:0 0 6px"><strong>${esc(l.label)}:</strong> ${esc(l.items.join(', '))}.</p>`).join('');
+      const customHtml = custom.map(line =>
+        `<p style="margin:0 0 6px">${renderInline(line)}</p>`).join('');
+      const intro = String(d.intro || '').trim()
+        ? `<p style="margin:0 0 8px">${esc(d.intro.trim())}</p>` : '';
+      const judgment = renderMarkdownLite(d.judgment, 'margin:8px 0 0');
+      const commentary = String(d.commentary || '').trim()
+        ? `<hr style="border:0;border-top:1px solid ${skin.soft};margin:12px 0">${renderMarkdownLite(d.commentary, 'margin:0 0 6px')}` : '';
+      const footer = String(d.footer || '').trim()
+        ? `<hr style="border:0;border-top:1px solid ${skin.soft};margin:12px 0">${renderMarkdownLite(d.footer, 'margin:0;font-weight:700')}` : '';
+      return `<div style="box-sizing:border-box;margin:20px 0 8px;padding:16px;background:${skin.bg};color:${skin.ink};border:1px solid ${skin.accent};border-left:4px solid ${skin.accent};border-radius:4px;line-height:1.55;overflow-wrap:anywhere">` +
+        `<div style="color:${skin.accent};font-size:clamp(15px,4.5vw,18px);font-weight:700;letter-spacing:2px">⚠ ${contentWarningTitle(d)}</div>` +
+        `<hr style="border:0;border-top:1px solid ${skin.accent};margin:10px 0">` +
+        `${intro}${groupHtml}${customHtml}${judgment}${commentary}${footer}</div>`;
+    }
+  });
+
   registerBlock({
     type: 'letter', name: 'Letter / Telegram', thumbnail: '✉️', menuGroup: 'artifacts', menuOrder: 2,
     description: 'In-world correspondence on paper: a letter with salutation and signature, or a telegram in monospace caps.',
@@ -821,7 +970,7 @@
   });
 
   registerBlock({
-    type: 'pull_quote', name: 'Pull Quote', thumbnail: '❝', menuGroup: 'artifacts', menuOrder: 4,
+    type: 'pull_quote', name: 'Pull Quote', thumbnail: '❝', menuGroup: 'artifacts', menuOrder: 5,
     description: 'One oversized line of voice with attribution. A character-defining quote, a motto, a threat.',
     fields: [
       { key: 'quote', type: 'markdown', label: 'Quote', purpose: 'The line itself.' },
@@ -836,7 +985,7 @@
   });
 
   registerBlock({
-    type: 'tracklist', name: 'Tracklist', thumbnail: '🎵', menuGroup: 'artifacts', menuOrder: 11,
+    type: 'tracklist', name: 'Tracklist', thumbnail: '🎵', menuGroup: 'artifacts', menuOrder: 12,
     description: 'Spotify-esque album/track listing: cover slot, numbered rows, durations, one track playing. Bands, mood playlists, setlists. Cover placement (coverPosition): left/right (beside title), top (above title), bottom (after tracks), or none (hides cover, keeps URL/alt).',
     fields: [
       { key: 'title', type: 'text', label: 'Album / playlist title', purpose: 'Header title.' },
@@ -883,7 +1032,7 @@
   });
 
   registerBlock({
-    type: 'redacted_doc', name: 'Redacted Document', thumbnail: '⬛', menuGroup: 'artifacts', menuOrder: 12,
+    type: 'redacted_doc', name: 'Redacted Document', thumbnail: '⬛', menuGroup: 'artifacts', menuOrder: 13,
     description: 'Intelligence-file prose with black-bar redactions. Wrap redacted spans in [[double brackets]]; selecting the text reveals it, like a real redaction failure.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Document title.' },
@@ -905,7 +1054,7 @@
   });
 
   registerBlock({
-    type: 'inventory', name: 'Inventory', thumbnail: '🎒', menuGroup: 'artifacts', menuOrder: 10,
+    type: 'inventory', name: 'Inventory', thumbnail: '🎒', menuGroup: 'artifacts', menuOrder: 11,
     description: 'Item rows with tag chips — gear, loadout, possessions, evidence locker.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
@@ -970,7 +1119,7 @@
 
 
   registerBlock({
-    type: 'timeline', name: 'Timeline', thumbnail: '🛤️', menuGroup: 'artifacts', menuOrder: 5,
+    type: 'timeline', name: 'Timeline', thumbnail: '🛤️', menuGroup: 'artifacts', menuOrder: 6,
     description: 'Chronology rail of story beats: era marker, title, and a short beat per entry, optionally with an image. Backstory and series continuity at a glance — "previously on" for ensemble and multi-bot arcs. Rules: 3 to 6 beats, each a turning point, not a summary of everything; markers are eras (YEAR 03, BEFORE THE FALL) unless exact dates matter; the last beat lands in the present tense of the opening scene; exercise spoiler judgment — tease what the chat will reveal, do not retell the whole bio in rail form. Per-beat image placement (entries[].imagePosition): bottom (after the beat, default), top, left/right (thumbnail column), or none (hides the image, keeps URL/alt).',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading, e.g. PREVIOUSLY ON.' },
@@ -1027,7 +1176,7 @@
 
 
   registerBlock({
-    type: 'vitals', name: 'Vitals Grid', thumbnail: '🪪', menuGroup: 'artifacts', menuOrder: 7,
+    type: 'vitals', name: 'Vitals Grid', thumbnail: '🪪', menuGroup: 'artifacts', menuOrder: 8,
     description: 'Neutral quick-facts grid: label/value tiles (Age, Pronouns, Role, POV, Status) scanned in seconds. The dossier without the fiction costume — use Intake Slip when the paperwork itself is in-world. Rules: scannable facts only, 4 to 8 tiles; only facts the card establishes, never invented measurements or biography; values are phrases, not sentences; do not duplicate prose the bio already states — if it needs a paragraph, it belongs in Text & Panel.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
@@ -1416,7 +1565,7 @@
   }
 
   registerBlock({
-    type: 'phone', name: 'Device', thumbnail: '📱', menuGroup: 'artifacts', menuOrder: 13,
+    type: 'phone', name: 'Device', thumbnail: '📱', menuGroup: 'artifacts', menuOrder: 14,
     description: 'A device artifact — one block, five themed skins (theme field): phone (personal inner life: messages, diary, photos), communicator (team ops: channels, unread badges, mission clock), terminal (system/logs: directories, host line, phosphor monospace), grimoire (magic/knowledge: chapters, warnings, marginalia), case_file (investigation: suspects, evidence, timeline tabs). Choose the device the character would actually carry; the theme is fiction, the mechanics are identical: device chrome (status bar, header widget, optional photo) over exclusive-accordion rows (icon, name, teasing badge) holding ordinary blocks in an internal scroll pane. Opening one row closes the others; readers excavate the character by tapping — a discovery artifact, not a container for the whole bio. Setting theme fills header defaults and seed rows only over empty/untouched values; supply your own time/place/owner/apps to override. 3–6 rows (hard cap 8); each row earns its place with a badge that teases in the theme idiom ("Draft · You ♡", "2 unread", "3 files", "read last", "14 items"). Do not duplicate the bio\'s main content inside it. Rows contain existing blocks: Messages/Ops -> chat_thread, Photos/Evidence -> gallery, Diary/Chapters -> text_panel/foldout entries, Logs/Timeline -> foldouts; nested foldouts inside rows create excavation depth. One device per bio, and not every bot needs one — restraint. Phone/communicator chrome derives from the bio palette; terminal/grimoire/case_file use fixed in-fiction surfaces. Per-row icon colors are free colors. A device may sit inside a section and sections may sit inside rows, but never a device inside a device. Photo is URL-only: placeholder:<slug> or asset:<slug>, never a real URL. Header photo placement (photoPosition): right (default), left, top/bottom (full-width in the header), or none (hides the photo, keeps URL/alt).',
     fields: [
       { key: 'theme', type: 'choice', label: 'Theme', purpose: 'Device skin: phone (personal), communicator (team ops), terminal (system/logs), grimoire (magic), case_file (investigation). Re-skins chrome and fills header/seed rows over untouched defaults only.', options: DEVICE_THEME_IDS },
@@ -1831,6 +1980,10 @@
         title: String(e.title || '').trim().slice(0, 96)
       }));
     }
+    if (block.type === 'content_warning' &&
+        String(block.data.customItems || '').split(/\r?\n/).filter(l => l.trim()).length > CONTENT_WARNING_CUSTOM_MAX) {
+      errors.push({ path: pathPrefix + 'customItems', message: `At most ${CONTENT_WARNING_CUSTOM_MAX} additional warning lines — specific, not exhaustive.` });
+    }
     if (block.type === 'tag_pills' && Array.isArray(block.data.pills)) {
       block.data.pills = block.data.pills.slice(0, TAG_PILLS_MAX).map(pl => ({
         ...pl,
@@ -1854,6 +2007,16 @@
           overrides: {}, ...child, id: child.id || generateId(), data: child.data || {}
         }));
       }
+    }
+    if (block.type === 'content_warning') {
+      // Known ids dedupe into catalog order; unknown ids are kept so
+      // validation rejects them loudly instead of a warning silently
+      // vanishing (render/title helpers filter to known ids).
+      const rawChecked = Array.isArray(block.data.checked) ? block.data.checked : [];
+      block.data.checked = [...normalizeCheckedWarnings(rawChecked),
+        ...rawChecked.filter(id => !CONTENT_WARNING_ITEM_IDS.has(id))];
+      if (!['parchment', 'palette', 'dark'].includes(block.data.style)) block.data.style = 'parchment';
+      if (!['auto', 'dead_dove', 'content_warning'].includes(block.data.titleMode)) block.data.titleMode = 'auto';
     }
     if (block.type === 'phone') normalizePhoneData(block.data);
     return block;
@@ -1895,6 +2058,17 @@
     }
     if (field.type === 'color' && !isHexColor(value)) {
       errors.push({ path, message: `${field.label} must be a hex color.` });
+    }
+    if (field.type === 'checklist') {
+      if (!Array.isArray(value)) {
+        errors.push({ path, message: `${field.label} must be a list of checked item ids.` });
+      } else {
+        for (const id of value) {
+          if (!CONTENT_WARNING_ITEM_IDS.has(id)) {
+            errors.push({ path, message: `${field.label} contains an unknown warning item id: ${id}. Use ids from the criteria list.` });
+          }
+        }
+      }
     }
     if (field.type === 'choice' && field.options && !field.options.includes(value)) {
       errors.push({ path, message: `${field.label} must be one of: ${field.options.join(', ')}.` });
@@ -2249,6 +2423,16 @@
             walkBlocks(app && app.children, ` in ${label} app "${(app && app.name) || 'App'}"`);
           });
           continue;
+        }
+        if (block.type === 'content_warning') {
+          const checked = normalizeCheckedWarnings(d.checked);
+          if (!checked.length && !customWarningLines(d).length) {
+            warnings.push({ kind: 'empty-content-warning', message: `Content Warning${where} has no items checked and will not render. Check the themes hard-coded in the bot, add additional warnings, or remove the block.` });
+          } else if (d.titleMode === 'dead_dove' && !hasDeadDoveItems(checked)) {
+            warnings.push({ kind: 'warning-title', message: `Content Warning${where} is titled DEAD DOVE WARNING but no Dead Dove items are checked — the title overstates the bot. Auto title would read CONTENT WARNING.` });
+          } else if (d.titleMode === 'content_warning' && hasDeadDoveItems(checked)) {
+            warnings.push({ kind: 'warning-title', message: `Content Warning${where} is titled CONTENT WARNING but Dead Dove items are checked — the title understates the bot. Auto title would read DEAD DOVE WARNING.` });
+          }
         }
         if (block.type === 'tag_pills' && !(d.pills || []).some(pl => String(pl.label || '').trim())) {
           warnings.push({ kind: 'empty-pills', message: `Tag Pills${where} has no labeled pills and will not render.` });
@@ -2655,6 +2839,9 @@
     applyProposal,
     diffSummary,
     receiptTotals,
+    CONTENT_WARNING_GROUPS,
+    contentWarningTitle,
+    hasDeadDoveItems,
     ORNAMENT_PRESETS,
     ORNAMENT_GLYPH_GROUPS,
     parseGlyphs,
