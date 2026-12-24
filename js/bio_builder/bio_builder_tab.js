@@ -21,7 +21,8 @@
 
   function freshState() {
     return {
-      projects: [], components: [], records: new Map(),
+      projects: [], components: [], records: new Map(), themes: [],
+      selectedThemeId: null, themeAccent: null,
       projectId: null, project: null,
       draft: Core().emptyDraft(),
       bioComponentId: null, lastExport: null, lastCopied: null,
@@ -81,12 +82,21 @@
   }
 
   async function loadLists() {
-    const [projects, components, records] = await Promise.all([
-      DB().getAllProjects(), DB().getAllComponents(), DB().getAllBioBuilderRecords()
+    const [projects, components, records, themes] = await Promise.all([
+      DB().getAllProjects(), DB().getAllComponents(), DB().getAllBioBuilderRecords(),
+      DB().getAllBioThemes ? DB().getAllBioThemes() : Promise.resolve([])
     ]);
     state.projects = projects;
     state.components = components;
     state.records = new Map(records.map(r => [r.projectId, r]));
+    state.themes = (themes || []).map(t => Core().normalizeBioTheme(t, { forceUser: true }));
+  }
+
+  function allBioThemes() {
+    return [...(Core().BUILTIN_BIO_THEMES || []), ...state.themes];
+  }
+  function selectedBioTheme() {
+    return allBioThemes().find(t => t.id === state.selectedThemeId) || allBioThemes()[0] || null;
   }
 
   async function selectProject(projectId) {
@@ -102,13 +112,23 @@
     state.lastCopied = null;
     state.replacedSnapshot = null;
     state.recordCreatedAt = null;
-    if (!state.project) { state.draft = Core().emptyDraft(); render(); return; }
+    if (!state.project) {
+      state.draft = Core().emptyDraft();
+      const first = selectedBioTheme();
+      state.selectedThemeId = first && first.id;
+      state.themeAccent = first && first.palette.accent;
+      render(); return;
+    }
     try { localStorage.setItem('anansi_bio_builder_last_project', projectId); } catch (e) {}
 
     const record = state.records.get(projectId) || await DB().getBioBuilderRecord(projectId);
     const bio = stagedBio(state.project);
     if (record) {
-      state.draft = { palette: { ...Core().DEFAULT_PALETTE, ...(record.palette || {}) }, blocks: Core().clone(record.blocks || []) };
+      state.draft = {
+        palette: { ...Core().DEFAULT_PALETTE, ...(record.palette || {}) },
+        blocks: Core().clone(record.blocks || []),
+        ...(record.theme ? { theme: Core().normalizeBioTheme(record.theme) } : {})
+      };
       state.bioComponentId = record.bioComponentId || null;
       state.lastExport = record.lastExport || null;
       state.lastCopied = record.lastCopied || null;
@@ -134,6 +154,11 @@
       const candidate = state.components.find(c => c.category === 'bio' && c.name === state.project.name);
       if (candidate) state.adoptionCandidate = candidate;
     }
+    const applied = state.draft.theme;
+    const selected = (applied && allBioThemes().find(t => t.id === applied.id)) || selectedBioTheme();
+    state.selectedThemeId = selected && selected.id;
+    state.themeAccent = applied ? state.draft.palette.accent
+      : selected && selected.palette.accent;
     render();
   }
 
@@ -144,6 +169,7 @@
       recordVersion: Core().RECORD_VERSION,
       palette: state.draft.palette,
       blocks: state.draft.blocks,
+      theme: state.draft.theme || null,
       lastExport: state.lastExport,
       lastCopied: state.lastCopied,
       replacedSnapshot: state.replacedSnapshot,
@@ -238,6 +264,129 @@
     </div>`;
   }
 
+  function themeHTML() {
+    const themes = allBioThemes();
+    const selected = selectedBioTheme();
+    const applied = state.draft.theme ? Core().normalizeBioTheme(state.draft.theme) : null;
+    const accent = Core().normalizeColor(state.themeAccent || (selected && selected.palette.accent), '#35C4E8');
+    const options = themes.map(t =>
+      `<option value="${esc(t.id)}" ${selected && t.id === selected.id ? 'selected' : ''}>${esc(t.name)}${t.builtin ? ' (built-in)' : ''}</option>`).join('');
+    return `<div class="bb-card">
+      <div class="bb-card-title">Bio Theme</div>
+      <div class="bb-hint" style="margin:0 0 8px">${applied
+        ? `Applied: <strong>${esc(applied.name)}</strong> — new blocks inherit its signature defaults.`
+        : 'No theme applied. A theme is a team/series identity: palette plus signature block defaults.'}</div>
+      <label class="bb-inline" style="margin-left:0">Theme
+        <select id="bb-theme-select" title="Saved and built-in Bio Themes">${options}</select>
+      </label>
+      <label class="bb-inline" title="Per-character accent slot: applied instead of the theme accent">Character accent
+        <input type="color" id="bb-theme-accent" value="${esc(accent)}"> <code>${esc(accent)}</code>
+      </label>
+      <div class="bb-presets">
+        <button class="mc-btn mc-btn-secondary mc-btn-sm" id="bb-theme-apply" title="Apply palette and signature defaults; edited blocks are never overwritten">Apply theme</button>
+        <button class="mc-btn mc-btn-ghost mc-btn-sm" id="bb-theme-save" title="Capture this draft's palette and signature choices as a reusable theme">Save current as theme…</button>
+        <button class="mc-btn mc-btn-ghost mc-btn-sm" id="bb-theme-rename" ${!selected || selected.builtin ? 'disabled' : ''} title="Rename the selected saved theme">Rename</button>
+        <button class="mc-btn mc-btn-ghost mc-btn-sm" id="bb-theme-delete" ${!selected || selected.builtin ? 'disabled' : ''} title="Delete the selected saved theme (drafts keep their applied snapshot)">Delete</button>
+        <button class="mc-btn mc-btn-ghost mc-btn-sm" id="bb-theme-export" title="Download the selected theme as JSON">Export</button>
+        <button class="mc-btn mc-btn-ghost mc-btn-sm" id="bb-theme-import-open" title="Import a Bio Theme JSON file">Import…</button>
+        <input type="file" id="bb-theme-import-file" accept="application/json,.json" hidden>
+      </div>
+      ${selected ? `<div class="bb-hint">${esc(Core().bioThemeSummary(selected))}</div>` : ''}
+    </div>`;
+  }
+
+  async function saveCurrentAsTheme() {
+    if (!state.project) { toast('Pick or make a bot first.', 'error'); return; }
+    const suggested = (state.draft.theme && state.draft.theme.name) || '';
+    const name = window.prompt('Theme name (e.g. Young Justice):', suggested);
+    if (!name || !name.trim()) return;
+    const existing = state.themes.find(t => t.name.toLowerCase() === name.trim().toLowerCase());
+    if (existing && !(await confirmDialog('Overwrite theme',
+      `A saved theme named “${esc(existing.name)}” already exists. Overwrite it with this draft's palette and signature choices?`, 'Overwrite'))) return;
+    try {
+      const captured = Core().captureBioTheme(state.draft, name.trim(), existing);
+      const saved = await DB().saveBioTheme(captured);
+      const normalized = Core().normalizeBioTheme(saved, { forceUser: true });
+      state.themes = [...state.themes.filter(t => t.id !== normalized.id), normalized]
+        .sort((a, b) => a.name.localeCompare(b.name));
+      state.selectedThemeId = normalized.id;
+      state.themeAccent = state.draft.palette.accent;
+      applyOp({ kind: 'setDraftTheme', theme: normalized }, false);
+      toast(`Saved Bio Theme “${normalized.name}”.`, 'success');
+      render();
+    } catch (e) {
+      toast('Save theme failed: ' + e.message, 'error');
+    }
+  }
+
+  async function renameSelectedTheme() {
+    const selected = selectedBioTheme();
+    if (!selected || selected.builtin) return;
+    const name = window.prompt('Rename theme:', selected.name);
+    if (!name || !name.trim() || name.trim() === selected.name) return;
+    const clash = state.themes.some(t => t.id !== selected.id &&
+      t.name.toLowerCase() === name.trim().toLowerCase());
+    if (clash) { toast('Another saved theme already has that name.', 'error'); return; }
+    try {
+      const saved = await DB().saveBioTheme({ ...selected, name: name.trim() });
+      const normalized = Core().normalizeBioTheme(saved, { forceUser: true });
+      state.themes = state.themes.map(t => t.id === normalized.id ? normalized : t)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      if (state.draft.theme && state.draft.theme.id === normalized.id) {
+        applyOp({ kind: 'setDraftTheme', theme: { ...state.draft.theme, name: normalized.name } }, false);
+      }
+      render();
+    } catch (e) { toast('Rename theme failed: ' + e.message, 'error'); }
+  }
+
+  async function deleteSelectedTheme() {
+    const selected = selectedBioTheme();
+    if (!selected || selected.builtin) return;
+    if (!(await confirmDialog('Delete theme',
+      `Delete saved Bio Theme “${esc(selected.name)}”? Drafts that already applied it keep their snapshot.`, 'Delete'))) return;
+    try {
+      await DB().deleteBioTheme(selected.id);
+      state.themes = state.themes.filter(t => t.id !== selected.id);
+      const next = selectedBioTheme();
+      state.selectedThemeId = next && next.id;
+      state.themeAccent = next && next.palette.accent;
+      toast(`Deleted Bio Theme “${selected.name}”.`, 'success');
+      render();
+    } catch (e) { toast('Delete theme failed: ' + e.message, 'error'); }
+  }
+
+  function exportSelectedTheme() {
+    const selected = selectedBioTheme();
+    if (!selected) return;
+    const blob = new Blob([Core().serializeBioTheme(selected)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = selected.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '-bio-theme.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function importThemeFile(file) {
+    if (!file) return;
+    try {
+      const imported = Core().parseBioThemeImport(await file.text());
+      let name = imported.name;
+      if (allBioThemes().some(t => t.name.toLowerCase() === name.toLowerCase())) {
+        let n = 2;
+        while (allBioThemes().some(t => t.name.toLowerCase() === `${name} (${n})`.toLowerCase())) n++;
+        name = `${name} (${n})`;
+      }
+      const saved = await DB().saveBioTheme({ ...imported, name });
+      const normalized = Core().normalizeBioTheme(saved, { forceUser: true });
+      state.themes = [...state.themes, normalized].sort((a, b) => a.name.localeCompare(b.name));
+      state.selectedThemeId = normalized.id;
+      state.themeAccent = normalized.palette.accent;
+      toast(`Imported Bio Theme “${normalized.name}” — Apply when ready.`, 'success');
+      render();
+    } catch (e) { toast('Import theme failed: ' + e.message, 'error'); }
+  }
+
   // Two-group "Add a block" menu: Structure (scaffolding) first,
   // Artifacts (in-fiction objects) second. addAttr is data-bb-add at
   // the top level, data-bb-child-add inside a section.
@@ -277,11 +426,11 @@
       case 'markdown':
         return `<label class="bb-field">${label}<textarea ${idAttr} rows="4" placeholder="Markdown-lite: **bold**, *italic*, [label](https://…)">${esc(value || '')}</textarea></label>`;
       case 'toggle':
-        return `<label class="bb-field bb-field--toggle"><input type="checkbox" ${idAttr} ${value ? 'checked' : ''}> ${esc(field.label)}</label>`;
+        return `<label class="bb-field bb-field--toggle"${field.purpose ? ` title="${esc(field.purpose)}"` : ''}><input type="checkbox" ${idAttr} ${value ? 'checked' : ''}> ${esc(field.label)}</label>`;
       case 'choice': {
         const optionLabel = (o) => (block && block.type === 'phone' && field.key === 'theme' &&
           Core().DEVICE_THEMES && Core().DEVICE_THEMES[o]) ? Core().DEVICE_THEMES[o].label : o;
-        return `<label class="bb-field">${label}<select ${idAttr}>${field.options.map(o => `<option value="${o}" ${o === value ? 'selected' : ''}>${esc(optionLabel(o))}</option>`).join('')}</select></label>`;
+        return `<label class="bb-field"${field.purpose ? ` title="${esc(field.purpose)}"` : ''}>${label}<select ${idAttr}>${field.options.map(o => `<option value="${o}" ${o === value ? 'selected' : ''}>${esc(optionLabel(o))}</option>`).join('')}</select></label>`;
       }
       case 'color':
         return `<label class="bb-field bb-field--color">${label}<input type="color" ${idAttr} value="${esc(Core().normalizeColor(value, '#000000'))}"> <code>${esc(Core().normalizeColor(value, '#000000'))}</code></label>`;
@@ -555,6 +704,7 @@
         </div>
         ${adoption}${unmanaged}${snapshot}
         ${paletteHTML()}
+        ${themeHTML()}
         ${blockMenuHTML()}
         <div id="bb-blocks"></div>
       </div>
@@ -873,6 +1023,21 @@
         updatePreview();
         return;
       }
+      if (t.id === 'bb-theme-apply') {
+        const selected = selectedBioTheme();
+        if (!selected) return;
+        if (!state.project) { toast('Pick or make a bot first.', 'error'); return; }
+        if (applyOp({ kind: 'applyTheme', theme: selected, accent: state.themeAccent }, false)) {
+          toast(`Applied Bio Theme “${selected.name}”.`, 'success');
+          render();
+        }
+        return;
+      }
+      if (t.id === 'bb-theme-save') return saveCurrentAsTheme();
+      if (t.id === 'bb-theme-rename') return renameSelectedTheme();
+      if (t.id === 'bb-theme-delete') return deleteSelectedTheme();
+      if (t.id === 'bb-theme-export') return exportSelectedTheme();
+      if (t.id === 'bb-theme-import-open') return root.querySelector('#bb-theme-import-file')?.click();
       const preset = t.closest('[data-bb-preset]');
       if (preset) {
         const pr = Core().PALETTE_PRESETS.find(x => x.id === preset.dataset.bbPreset);
@@ -967,7 +1132,7 @@
         const top = state.draft.blocks.find(b => b.id === blockId);
         const data = Core().clone(top.data);
         const children = getPath(data, containerPath) || [];
-        children.push(Core().newBlock(childAdd.dataset.bbChildAdd));
+        children.push(Core().newBlock(childAdd.dataset.bbChildAdd, state.draft.theme));
         setPath(data, containerPath, children);
         applyOp({ kind: 'updateBlock', id: blockId, patch: data });
         return;
@@ -1129,6 +1294,7 @@
         schedulePreview();
         return;
       }
+      if (t.id === 'bb-theme-accent') { state.themeAccent = t.value.toUpperCase(); return; }
       if (t.id === 'bb-search') {
         state.search = t.value;
         const picker = root.querySelector('#bb-picker');
@@ -1192,6 +1358,14 @@
     root.addEventListener('change', async (e) => {
       const t = e.target;
       if (t.id === 'bb-picker') { await selectProject(t.value); return; }
+      if (t.id === 'bb-theme-select') {
+        state.selectedThemeId = t.value;
+        const selected = selectedBioTheme();
+        state.themeAccent = selected && selected.palette.accent;
+        render();
+        return;
+      }
+      if (t.id === 'bb-theme-import-file') { await importThemeFile(t.files[0]); t.value = ''; return; }
       if (t.id === 'bb-ref-file') { await openReferenceImage(t.files[0]); t.value = ''; return; }
       // Re-render blocks after structural field changes (layout, aspect,
       // speaker roster names in message dropdowns, image thumbnails).

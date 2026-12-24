@@ -22,7 +22,7 @@
 
   function freshState() {
     return {
-      projects: [], components: [],
+      projects: [], components: [], themes: [],
       projectId: null, project: null,
       record: null, draft: Core().emptyDraft(),
       sessions: [], session: null,
@@ -50,11 +50,13 @@
   }
 
   async function loadLists() {
-    const [projects, components] = await Promise.all([
-      DB().getAllProjects(), DB().getAllComponents()
+    const [projects, components, themes] = await Promise.all([
+      DB().getAllProjects(), DB().getAllComponents(),
+      DB().getAllBioThemes ? DB().getAllBioThemes() : Promise.resolve([])
     ]);
     state.projects = projects;
     state.components = components;
+    state.themes = (themes || []).map(t => Core().normalizeBioTheme(t, { forceUser: true }));
     try {
       state.models = (window.ForgeLLM && window.ForgeLLM.getModels()) || [];
     } catch (e) { state.models = []; }
@@ -65,7 +67,8 @@
     if (state.record) {
       state.draft = {
         palette: { ...Core().DEFAULT_PALETTE, ...(state.record.palette || {}) },
-        blocks: Core().clone(state.record.blocks || [])
+        blocks: Core().clone(state.record.blocks || []),
+        ...(state.record.theme ? { theme: Core().normalizeBioTheme(state.record.theme) } : {})
       };
     } else {
       const bio = stagedBio();
@@ -130,6 +133,7 @@
       recordVersion: Core().RECORD_VERSION,
       palette: draft.palette,
       blocks: draft.blocks,
+      theme: draft.theme || null,
       lastExport: state.record ? state.record.lastExport : null,
       lastCopied: state.record ? state.record.lastCopied : null,
       replacedSnapshot: state.record ? state.record.replacedSnapshot : null,
@@ -241,6 +245,7 @@
       'When restyling an existing bio, preserve its facts and voice while improving structure; flag anything you trim and why. An existing bio may be hand-written HTML: treat it as reference content to convert into blocks, never copy its markup. Its images appear as placeholder:existing-image-N in img tags — reuse those exact placeholder values in image fields to keep the real images, with their alt text. Preserve credits and page links as markdown links.',
       'JanitorAI already displays the bot cover image above the bio — do not duplicate it as a hero image unless the user asks; design the opening to complement the cover, not repeat it.',
       'The toolbox is a menu of choices, not a checklist: a strong bio uses the few blocks that serve this bot and leaves the rest unused. Restraint reads as confidence; using every block type reads as a demo.',
+      'Bio Themes are saved team/series identities (palette + signature block defaults; accent is the per-character slot). If this bot clearly belongs to a saved theme\'s set (team, series, shared universe identity), suggest that theme by name in your plan — e.g. "this looks like a Young Justice bot — apply that theme?" — and, in build mode, apply it with the applyTheme operation (accent = this character\'s color when the brief gives one, e.g. "Young Justice theme, accent Wally yellow" -> accent a Wally-yellow hex). Applying is always the user\'s accept decision: propose it, never assume it silently. When a theme is applied, respect its signature defaults for new blocks (device skin, ornament, pill style, gallery layout, divider) and keep its palette, swapping only the accent slot per character unless the user asks otherwise.',
       'Use divider blocks between major sections so the bio breathes; dense stacking reads as a wall.',
       'For comprehensive bios, group related blocks inside section blocks (collapsible containers with ordinary blocks as children) — numbered dossier sections, intelligence folders, rosters. A section child is a full block object in data.children; sections cannot nest inside sections. Keep the top level scannable: a reader should see the bio\'s structure from section headings alone.',
       'Preserve existing placeholder slots and palette unless the user asks to change them; never drop an image field to empty when rebuilding. On a repair round, fix only the reported errors — do not redesign or rebuild from scratch.',
@@ -258,9 +263,11 @@
       '- {"kind":"setOverride","id":"...","token":"accent","value":"#RRGGBB"} (value null resets to inherit)',
       '- {"kind":"setBlockLabel","id":"...","label":"..."}',
       '- {"kind":"replaceDraft","draft":{"palette":{...},"blocks":[{"type":"...","label":"...","data":{...}}]}} for from-scratch builds',
+      '- {"kind":"applyTheme","theme":"<saved or built-in theme name>","accent":"#RRGGBB"} applies a Bio Theme (palette + signature defaults over untouched/generic fields only; accent optional per-character slot). Only themes listed under Bio Themes exist; never invent one.',
       'List items need stable "id" values; chat messages reference speaker ids from the speakers list. Body/message/note/intro fields are markdown-lite (**bold**, *italic*, [label](https://…), blank-line paragraphs, --- divider). Labels/titles/captions are plain text. No raw HTML anywhere.',
       '',
       '## Images — placeholders only (data security)',
+      'Image placement is uniform across blocks: imagePosition (avatarPosition, coverPosition, photoPosition on those blocks) takes top|left|right|bottom|none where the block layout permits (each block description lists its subset and default). Use placement deliberately — banner top, portrait column left/right, closing image bottom. none hides an image while keeping its URL/alt slot; when restyling, set none instead of deleting an image field the user may want back.',
       'You never see, invent, or output real image URLs. Image fields (keys ending in Url) take "placeholder:<slug>" plus alt text describing what belongs there, e.g. "placeholder:cover-hero-landscape" with imageAlt "Robotic wolf on a cabin porch under a full moon". End the slug with -landscape, -portrait, -square, or -banner to choose the placeholder shape. Existing images appear as placeholder:existing-image-N; keep those values unchanged to keep the image. The user plugs in real URLs afterward.',
       (() => {
         const { assets } = sessionAssets();
@@ -275,6 +282,21 @@
       `Contrast: text-on-panel ${Core().contrastRatio(pal.text, pal.panel)}:1, accent-on-panel ${Core().contrastRatio(pal.accent, pal.panel)}:1. Keep text-on-panel at or above 4.5:1; accent is mainly for borders, so a lower accent ratio is acceptable if you say so. Eyebrow labels render in text color.`,
       contrast.length ? 'Current contrast warnings: ' + contrast.map(w => w.message).join(' ') : 'Current palette passes contrast checks.',
       'Presets: ' + Core().PALETTE_PRESETS.map(p => `${p.name} (${Object.values(p.palette).join(' / ')})`).join('; ') + '.',
+      '',
+      '## Bio Themes (saved team/series identities)',
+      (() => {
+        const applied = state.draft.theme ? Core().normalizeBioTheme(state.draft.theme) : null;
+        const catalog = [...(Core().BUILTIN_BIO_THEMES || []), ...state.themes];
+        const cap = 24;
+        const lines = catalog.slice(0, cap).map(t =>
+          '- ' + Core().bioThemeSummary(t) + (t.builtin ? ' [built-in]' : ' [saved]'));
+        if (catalog.length > cap) lines.push(`- …and ${catalog.length - cap} more saved themes not listed.`);
+        return (applied
+          ? `Applied to this draft: ${Core().bioThemeSummary(applied)}. Respect its signature defaults and palette; accent is this character's slot.`
+          : 'No Bio Theme is applied to this draft.') +
+          '\nAvailable themes (suggest one in planning when the bot clearly belongs to its set; apply only via applyTheme in a build proposal the user accepts):\n' +
+          (lines.length ? lines.join('\n') : '(none)');
+      })(),
       'If an existing bio in context carries its own colors in its markup, those are the incumbent palette — identify them from the HTML and treat the draft palette as uninitialized default, not as the bio\'s current look. When converting such a bio, setPalette to its incumbent colors unless you argue for a change.',
       'You may propose palette changes with setPalette/setOverride. If colors were sampled from the cover they are in the current palette; if not, propose from presets or the described colors in the notes and say which you did.',
       '',
@@ -357,7 +379,7 @@
       try {
         const parsed = Core().parseProposal(reply);
         if (parsed) {
-          const applied = Core().applyProposal(state.draft, parsed.operations, assetOpts);
+          const applied = Core().applyProposal(state.draft, parsed.operations, { ...assetOpts, bioThemes: state.themes });
           proposal = { ...applied, summary: parsed.summary };
         }
       } catch (e) { failure = e; }
@@ -376,7 +398,7 @@
         try {
           const parsed = Core().parseProposal(reply);
           if (!parsed) throw new Error('Repair reply contained no JSON operations block.');
-          const applied = Core().applyProposal(state.draft, parsed.operations, assetOpts);
+          const applied = Core().applyProposal(state.draft, parsed.operations, { ...assetOpts, bioThemes: state.themes });
           proposal = { ...applied, summary: parsed.summary };
           failure = null;
         } catch (e2) { failure = e2; }

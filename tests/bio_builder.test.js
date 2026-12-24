@@ -942,5 +942,225 @@ test('regression: top-level block field paths not corrupted by Array.map (2026-1
     'polluted keys stripped');
 });
 
+test('bio themes: capture, apply non-clobbering, accent slot, inheritance', () => {
+  // Capture from a finished team bio: modal signature wins.
+  let src = { palette: { background: '#081426', panel: '#10233F', text: '#F5F9FF', accent: '#38BDF8' }, blocks: [] };
+  src = Core.applyOperation(src, { kind: 'addBlock', type: 'gallery', data: { layout: 'grid', aspect: 'portrait', cropPosition: 'top', cards: [] } });
+  src = Core.applyOperation(src, { kind: 'addBlock', type: 'gallery', data: { layout: 'grid', aspect: 'portrait', cropPosition: 'top', cards: [] } });
+  src = Core.applyOperation(src, { kind: 'addBlock', type: 'gallery', data: { layout: 'polaroid', cards: [] } });
+  src = Core.applyOperation(src, { kind: 'addBlock', type: 'phone', data: { theme: 'communicator' } });
+  src = Core.applyOperation(src, { kind: 'addBlock', type: 'tag_pills', data: { style: 'filled', alignment: 'center', pills: [{ label: 'Team' }] } });
+  src = Core.applyOperation(src, { kind: 'addBlock', type: 'ornament_divider', data: { preset: 'sci-fi' } });
+  src = Core.applyOperation(src, { kind: 'addBlock', type: 'divider', data: { label: 'THE TEAM', style: 'ornament', size: 'large' } });
+  const theme = Core.captureBioTheme(src, 'Young Justice');
+  assert.strictEqual(theme.defaults.gallery.layout, 'grid', 'modal gallery layout captured');
+  assert.strictEqual(theme.defaults.deviceTheme, 'communicator');
+  assert.strictEqual(theme.defaults.tagPills.style, 'filled');
+  assert.strictEqual(theme.defaults.ornament.preset, 'sci-fi');
+  assert.strictEqual(theme.defaults.divider.style, 'ornament');
+  assert.ok(!('label' in theme.defaults.divider), 'divider label is content, not captured');
+
+  // Apply to another character: palette + accent slot, generic fields
+  // adopt, edited fields survive.
+  let d = Core.emptyDraft();
+  d = Core.applyOperation(d, { kind: 'addBlock', type: 'gallery' }); // generic swipe
+  d = Core.applyOperation(d, { kind: 'addBlock', type: 'tag_pills',
+    data: { style: 'soft', alignment: 'left', pills: [{ label: 'Speedster' }] } }); // edited style
+  d = Core.applyOperation(d, { kind: 'applyTheme', theme, accent: '#FFD54F' });
+  assert.strictEqual(d.palette.background, '#081426');
+  assert.strictEqual(d.palette.accent, '#FFD54F', 'per-character accent slot');
+  assert.strictEqual(d.theme.name, 'Young Justice');
+  assert.strictEqual(d.theme.accentOverride, '#FFD54F');
+  assert.strictEqual(d.blocks[0].data.layout, 'grid', 'generic gallery adopts theme');
+  assert.strictEqual(d.blocks[1].data.style, 'soft', 'edited pill style never clobbered');
+  assert.strictEqual(d.blocks[1].data.alignment, 'center', 'generic pill alignment adopts');
+
+  // New blocks inherit; explicit Assistant data wins over defaults.
+  d = Core.applyOperation(d, { kind: 'addBlock', type: 'phone' });
+  assert.strictEqual(d.blocks[2].data.theme, 'communicator');
+  assert.deepStrictEqual(d.blocks[2].data.apps.map(a => a.name), ['Ops', 'Intel', 'Medbay']);
+  d = Core.applyOperation(d, { kind: 'addBlock', type: 'gallery', data: { layout: 'polaroid', cards: [] } });
+  assert.strictEqual(d.blocks[3].data.layout, 'polaroid', 'explicit layout wins');
+  assert.strictEqual(d.blocks[3].data.aspect, 'portrait', 'absent fields fill from theme');
+  const child = Core.newBlock('ornament_divider', d.theme);
+  assert.strictEqual(child.data.preset, 'sci-fi', 'container children inherit via newBlock(theme)');
+
+  // Round-trip export/import: fresh id, user theme.
+  const imported = Core.parseBioThemeImport(Core.serializeBioTheme(theme));
+  assert.notStrictEqual(imported.id, theme.id);
+  assert.strictEqual(imported.builtin, false);
+  assert.strictEqual(imported.defaults.deviceTheme, 'communicator');
+  assert.throws(() => Core.parseBioThemeImport('{"nope":1}'), /does not contain/);
+  assert.ok(Core.BUILTIN_BIO_THEMES.length >= 3, 'built-in seed themes exist');
+  assert.ok(Core.bioThemeSummary(theme).includes('communicator device'));
+});
+
+test('bio themes: Assistant catalog proposal op + wiring', () => {
+  const saved = Core.captureBioTheme(
+    { palette: { background: '#101010', panel: '#202020', text: '#FFFFFF', accent: '#FF0000' }, blocks: [] },
+    'My Team');
+  const applied = Core.applyProposal(Core.emptyDraft(), [
+    { kind: 'applyTheme', theme: 'My Team', accent: '#00FF00' },
+    { kind: 'addBlock', type: 'divider', data: { label: 'TEAM' } }
+  ], { bioThemes: [saved] });
+  assert.strictEqual(applied.draft.theme.name, 'My Team', 'saved theme applied by name');
+  assert.strictEqual(applied.draft.palette.accent, '#00FF00');
+  assert.ok(applied.diff.lines.some(l => l.includes('Bio Theme applied: My Team')),
+    'diff names theme application for accept decision');
+  assert.throws(() => Core.applyProposal(Core.emptyDraft(),
+    [{ kind: 'applyTheme', theme: 'Invented Theme' }], { bioThemes: [saved] }),
+    /Unknown Bio Theme/, 'model cannot invent a theme');
+
+  const db = fs.readFileSync(path.join(__dirname, '..', 'js', 'db.js'), 'utf8');
+  for (const frag of ["'bio_themes'", 'getAllBioThemes', 'saveBioTheme', 'deleteBioTheme',
+    'bioThemes,', "'bio_themes']", "'bioThemes']", 'DB_VERSION = 15']) {
+    assert.ok(db.includes(frag), 'db wiring: ' + frag);
+  }
+  const tab = fs.readFileSync(path.join(__dirname, '..', 'js', 'bio_builder', 'bio_builder_tab.js'), 'utf8');
+  for (const frag of ['bb-theme-select', 'bb-theme-accent', 'Save current as theme',
+    'captureBioTheme', 'parseBioThemeImport', 'theme: state.draft.theme']) {
+    assert.ok(tab.includes(frag), 'builder theme UI: ' + frag);
+  }
+  const asst = fs.readFileSync(path.join(__dirname, '..', 'js', 'bio_builder', 'bio_assistant_tab.js'), 'utf8');
+  for (const frag of ['## Bio Themes', 'suggest that theme by name',
+    'Applying is always the user', 'bioThemes: state.themes', 'const cap = 24']) {
+    assert.ok(asst.includes(frag), 'assistant theme awareness: ' + frag);
+  }
+});
+
+
+test('image placement: uniform vocabulary, none hides, legacy defaults identical', () => {
+  // Audit table pinned: every image-bearing block/item exposes a
+  // *Position choice from the common vocabulary, after URL/alt/decorative.
+  const fieldOf = (fields, key) => fields.find(f => f.key === key);
+  const itemFieldOf = (type, listKey, key) =>
+    fieldOf(Core.BLOCK_TYPES[type].fields, listKey).itemFields.find(f => f.key === key);
+  const ALL = ['top', 'left', 'right', 'bottom', 'none'];
+  assert.deepStrictEqual(Core.IMAGE_POSITIONS, ALL);
+  const audit = [
+    ['text_panel', fieldOf(Core.BLOCK_TYPES.text_panel.fields, 'imagePosition'), ALL],
+    ['gallery card', itemFieldOf('gallery', 'cards', 'imagePosition'), ['top', 'bottom', 'none']],
+    ['nested_selector item', itemFieldOf('nested_selector', 'items', 'imagePosition'), ALL],
+    ['chat avatar', itemFieldOf('chat_thread', 'speakers', 'avatarPosition'), ['left', 'right', 'none']],
+    ['image_exhibit', fieldOf(Core.BLOCK_TYPES.image_exhibit.fields, 'imagePosition'), ['top', 'none']],
+    ['stat_meters', fieldOf(Core.BLOCK_TYPES.stat_meters.fields, 'imagePosition'), ALL],
+    ['tracklist cover', fieldOf(Core.BLOCK_TYPES.tracklist.fields, 'coverPosition'), ALL],
+    ['timeline beat', itemFieldOf('timeline', 'entries', 'imagePosition'), ALL],
+    ['device photo', fieldOf(Core.BLOCK_TYPES.phone.fields, 'photoPosition'), ALL]
+  ];
+  for (const [where, field, options] of audit) {
+    assert.ok(field, where + ' has a position field');
+    assert.strictEqual(field.type, 'choice', where);
+    assert.deepStrictEqual(field.options, options, where + ' options');
+    assert.ok(field.purpose.includes('none hides'), where + ' purpose explains none');
+  }
+  // Cluster order is URL, alt, decorative, position everywhere.
+  for (const [type, prefix] of [['text_panel', 'image'], ['stat_meters', 'image'],
+      ['tracklist', 'cover'], ['phone', 'photo'], ['image_exhibit', 'image']]) {
+    const keys = Core.BLOCK_TYPES[type].fields.map(f => f.key);
+    const at = keys.indexOf(prefix + 'Url');
+    assert.deepStrictEqual(keys.slice(at, at + 4),
+      [prefix + 'Url', prefix + 'Alt', prefix + 'Decorative', prefix + 'Position'],
+      type + ' image cluster order');
+  }
+
+  const img = 'https://example.com/pic.webp';
+  const render1 = (type, data) => {
+    const d = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type, data });
+    return { draft: d, html: Core.renderDraft(d) };
+  };
+  const before = (html, a, b, msg) => assert.ok(html.indexOf(a) > -1 && html.indexOf(a) < html.indexOf(b), msg);
+
+  // Legacy data (no position field) renders exactly as the explicit
+  // legacy default, per block.
+  const legacyPairs = [
+    ['text_panel', { heading: 'H', body: 'B', imageUrl: img, imageAlt: 'A' }, { imagePosition: 'top' }],
+    ['image_exhibit', { imageUrl: img, imageAlt: 'A', caption: 'C' }, { imagePosition: 'top' }],
+    ['stat_meters', { heading: 'S', imageUrl: img, imageAlt: 'A', stats: [{ label: 'X', value: 3 }] }, { imagePosition: 'left' }],
+    ['tracklist', { title: 'T', artist: 'Ar', coverUrl: img, coverAlt: 'A', tracks: [{ title: 'One' }] }, { coverPosition: 'left' }],
+    ['phone', { owner: 'Reina', photoUrl: img, photoAlt: 'A' }, { photoPosition: 'right' }],
+    ['gallery', { cards: [{ imageUrl: img, imageAlt: 'A', title: 'Card' }] }, { cards: [{ imageUrl: img, imageAlt: 'A', title: 'Card', imagePosition: 'top' }] }],
+    ['nested_selector', { items: [{ name: 'Form', imageUrl: img, imageAlt: 'A', intro: 'Intro', readouts: [] }] },
+      { items: [{ name: 'Form', imageUrl: img, imageAlt: 'A', imagePosition: 'top', intro: 'Intro', readouts: [] }] }],
+    ['timeline', { entries: [{ marker: 'NOW', title: 'Beat', body: 'Body', imageUrl: img, imageAlt: 'A' }] },
+      { entries: [{ marker: 'NOW', title: 'Beat', body: 'Body', imageUrl: img, imageAlt: 'A', imagePosition: 'bottom' }] }],
+    ['chat_thread', { speakers: [{ id: 's1', name: 'Reina', avatarUrl: img, avatarAlt: 'A' }],
+        messages: [{ speakerId: 's1', text: 'hi' }] },
+      { speakers: [{ id: 's1', name: 'Reina', avatarUrl: img, avatarAlt: 'A', avatarPosition: 'left' }] }]
+  ];
+  for (const [type, data, patch] of legacyPairs) {
+    const a = render1(type, data).html;
+    const b = render1(type, { ...data, ...patch }).html;
+    const strip = (h) => h.replace(/bb-(sel|phone|exhibit)-[a-z0-9]+/g, 'bb-X');
+    assert.strictEqual(strip(a), strip(b), type + ' legacy default render identical');
+    assert.ok(a.includes(img), type + ' legacy image shown');
+  }
+
+  // none hides the image (and exhibit/enlarge) but retains URL/alt data.
+  const noneCases = [
+    ['text_panel', { heading: 'H', body: 'B', imageUrl: img, imageAlt: 'A', imagePosition: 'none' }],
+    ['image_exhibit', { imageUrl: img, imageAlt: 'A', caption: 'C', imagePosition: 'none' }],
+    ['stat_meters', { heading: 'S', imageUrl: img, imageAlt: 'A', imagePosition: 'none', stats: [{ label: 'X', value: 3 }] }],
+    ['tracklist', { title: 'T', coverUrl: img, coverAlt: 'A', coverPosition: 'none', tracks: [{ title: 'One' }] }],
+    ['phone', { owner: 'Reina', photoUrl: img, photoAlt: 'A', photoPosition: 'none' }],
+    ['gallery', { enlargeImages: true, cards: [{ imageUrl: img, imageAlt: 'A', title: 'Card', imagePosition: 'none' }] }],
+    ['nested_selector', { enlargeImages: true, items: [{ name: 'Form', imageUrl: img, imageAlt: 'A', imagePosition: 'none', intro: 'Intro', readouts: [] }] }],
+    ['timeline', { entries: [{ marker: 'NOW', title: 'Beat', body: 'Body', imageUrl: img, imageAlt: 'A', imagePosition: 'none' }] }],
+    ['chat_thread', { speakers: [{ id: 's1', name: 'Reina', avatarUrl: img, avatarAlt: 'A', avatarPosition: 'none' }],
+      messages: [{ speakerId: 's1', text: 'hi' }] }]
+  ];
+  for (const [type, data] of noneCases) {
+    const { draft, html } = render1(type, data);
+    assert.ok(!html.includes(img), type + ' none hides image');
+    assert.ok(!html.includes('Enlarge'), type + ' none hides enlarge');
+    assert.ok(JSON.stringify(draft).includes(img), type + ' none retains URL in data');
+  }
+  // Hidden placeholder slots do not warn; visible stat/tracklist ones do.
+  const hidden = render1('text_panel', { body: 'B', imageUrl: 'placeholder:hero', imageAlt: '', imagePosition: 'none' }).draft;
+  assert.ok(!Core.collectWarnings(hidden).some(w => w.kind === 'placeholder' || w.kind === 'alt'),
+    'none suppresses placeholder/alt warnings');
+  for (const [type, data] of [
+    ['stat_meters', { imageUrl: 'placeholder:hero', imageAlt: '', stats: [{ label: 'X', value: 1 }] }],
+    ['tracklist', { title: 'T', coverUrl: 'placeholder:cover', coverAlt: '', tracks: [{ title: 'One' }] }]
+  ]) {
+    const d = render1(type, data).draft;
+    assert.ok(Core.collectWarnings(d).some(w => w.kind === 'placeholder'), type + ' placeholder warns');
+  }
+
+  // Placement actually moves the image.
+  before(render1('text_panel', { heading: 'Head', body: 'B', imageUrl: img, imageAlt: 'A', imagePosition: 'left' }).html,
+    img, 'Head', 'panel left: image before heading');
+  before(render1('text_panel', { heading: 'Head', body: 'B', imageUrl: img, imageAlt: 'A', imagePosition: 'right' }).html,
+    'Head', img, 'panel right: heading before image');
+  before(render1('stat_meters', { heading: 'Stats', imageUrl: img, imageAlt: 'A', imagePosition: 'bottom', stats: [{ label: 'X', value: 3 }] }).html,
+    'Stats', img, 'stat bottom: stats before banner');
+  before(render1('stat_meters', { heading: 'Stats', imageUrl: img, imageAlt: 'A', imagePosition: 'right', stats: [{ label: 'X', value: 3 }] }).html,
+    'Stats', img, 'stat right: text before portrait');
+  before(render1('gallery', { cards: [{ imageUrl: img, imageAlt: 'A', title: 'CardTitle', imagePosition: 'bottom' }] }).html,
+    'CardTitle', img, 'gallery bottom: caption text before image');
+  before(render1('nested_selector', { items: [{ name: 'Form', imageUrl: img, imageAlt: 'A', imagePosition: 'bottom', intro: 'IntroText', readouts: [] }] }).html,
+    'IntroText', img, 'selector bottom: intro before image');
+  before(render1('timeline', { entries: [{ marker: 'NOW', title: 'Beat', body: 'BodyText', imageUrl: img, imageAlt: 'A', imagePosition: 'top' }] }).html,
+    img, 'BodyText', 'timeline top: image before beat');
+  before(render1('tracklist', { title: 'Album', coverUrl: img, coverAlt: 'A', coverPosition: 'right', tracks: [{ title: 'One' }] }).html,
+    'Album', img, 'tracklist right: title before cover');
+  before(render1('tracklist', { title: 'Album', coverUrl: img, coverAlt: 'A', coverPosition: 'bottom', tracks: [{ title: 'One' }] }).html,
+    'One', img, 'tracklist bottom: tracks before cover');
+  before(render1('phone', { owner: 'OwnerLabel', photoUrl: img, photoAlt: 'A', photoPosition: 'left' }).html,
+    img, 'OwnerLabel', 'device left: photo before owner');
+  before(render1('chat_thread', { speakers: [{ id: 's1', name: 'Reina', avatarUrl: img, avatarAlt: 'A', avatarPosition: 'right' }],
+      messages: [{ speakerId: 's1', text: 'hi' }] }).html,
+    'Reina', img, 'chat right: name before avatar');
+
+  // Assistant knows the vocabulary: registry descriptions + prompt line.
+  for (const type of ['text_panel', 'gallery', 'nested_selector', 'chat_thread',
+      'image_exhibit', 'stat_meters', 'tracklist', 'timeline', 'phone']) {
+    assert.ok(Core.BLOCK_TYPES[type].description.includes('none'), type + ' description mentions none');
+  }
+  const asst = fs.readFileSync(path.join(__dirname, '..', 'js', 'bio_builder', 'bio_assistant_tab.js'), 'utf8');
+  assert.ok(asst.includes('Image placement is uniform across blocks'), 'assistant prompt placement line');
+  assert.ok(asst.includes('set none instead of deleting an image field'), 'assistant quick-edit rule');
+});
+
 console.log(`
 ${passed} tests passed.`);

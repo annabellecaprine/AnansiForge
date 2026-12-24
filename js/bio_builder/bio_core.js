@@ -196,11 +196,30 @@
   // Types: text | markdown | url | color | toggle | choice | number |
   //        money | image (url+alt+decorative) | list (repeatable items)
 
-  const imageFields = (prefix) => ([
-    { key: prefix + 'Url', type: 'url', label: 'Image URL', purpose: 'Hosted image address (JanitorAI gallery URLs work). Leave blank for no image.' },
-    { key: prefix + 'Alt', type: 'text', label: 'Alt text', purpose: 'Describes the image for readers who cannot see it.' },
-    { key: prefix + 'Decorative', type: 'toggle', label: 'Decorative only', purpose: 'Mark when the image carries no information; alt text is then not needed.' }
+  const imageFields = (prefix, noun = 'Image') => ([
+    { key: prefix + 'Url', type: 'url', label: noun + ' URL', purpose: 'Hosted image address (JanitorAI gallery URLs work). Leave blank for no image.' },
+    { key: prefix + 'Alt', type: 'text', label: noun === 'Image' ? 'Alt text' : noun + ' alt text', purpose: 'Describes the image for readers who cannot see it.' },
+    { key: prefix + 'Decorative', type: 'toggle', label: 'Decorative only — no alt text needed', purpose: 'Screen readers skip this image; use for pure mood/texture that carries no information. Alt text is then not needed.' }
   ]);
+
+  // Uniform image-placement vocabulary (Bradley, 2026-12-24): every
+  // image-bearing block/item exposes <prefix>Position from this set
+  // (subset where a layout cannot use a value), always in this order,
+  // always after URL/alt/decorative. 'none' hides the image while
+  // retaining URL/alt — quick-editing an AI-assisted design should
+  // never require deleting the slot to try the layout without it.
+  // Absent/invalid values render as the block's legacy default.
+  const IMAGE_POSITIONS = ['top', 'left', 'right', 'bottom', 'none'];
+  const imagePositionField = (prefix, options, noun = 'Image') => ({
+    key: prefix + 'Position', type: 'choice', label: noun + ' position', options,
+    purpose: 'Where the image sits relative to the text. none hides it while keeping the URL and alt text, so it can be switched back on.'
+  });
+  const imageClusterFields = (prefix, options, noun = 'Image') => [
+    ...imageFields(prefix, noun),
+    imagePositionField(prefix, options, noun)
+  ];
+  const resolveImagePosition = (value, fallback) =>
+    IMAGE_POSITIONS.includes(value) ? value : fallback;
 
   const TAG_PILLS_MAX = 12;
   const TIMELINE_MAX = 12;
@@ -283,21 +302,24 @@
     const pos = d.cropPosition === 'top' ? 'top' : d.cropPosition === 'bottom' ? 'bottom' : 'center';
     const heading = d.heading ? `<div style="${headingStyle(p)};margin:12px 0 4px">${esc(d.heading)}</div>` : '';
     const label = esc(d.heading || 'Gallery');
+    const cardPos = (card) => resolveImagePosition(card.imagePosition, 'top');
     const textBits = (card) =>
       (card.label ? `<div style="${eyebrowStyle(p)}">${esc(card.label)}</div>` : '') +
       (card.title ? `<div style="font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px">${esc(card.title)}</div>` : '') +
       (card.caption ? `<div style="opacity:.85;font-size:.92rem">${esc(card.caption)}</div>` : '');
-    const enlarge = (card, ci) => d.enlargeImages
+    const enlarge = (card, ci) => d.enlargeImages && cardPos(card) !== 'none'
       ? enlargeHtml(block.id + ':' + (card.id || ci), card.imageUrl, card.imageAlt, card.imageDecorative,
           [card.title, card.caption].filter(Boolean).join(' — '), p) : '';
     const cards = d.cards || [];
     if (d.layout === 'polaroid') {
       const tiles = cards.map((card, ci) => {
-        const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative,
-          `display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;object-position:${pos}`, 'square');
+        const posn = cardPos(card);
+        const img = posn === 'none' ? '' : imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative,
+          `display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;object-position:${pos}${posn === 'bottom' ? ';margin-top:10px' : ''}`, 'square');
         const cap = [card.title, card.caption].filter(Boolean).join(' — ');
-        return `<div style="box-sizing:border-box;flex:0 0 min(72%,220px);background:#FBF8F1;color:#2B2118;padding:10px 10px 14px;border-radius:4px;box-shadow:0 3px 12px rgba(0,0,0,.35);line-height:1.4;overflow-wrap:anywhere">${img}` +
-          (cap ? `<div style="font:italic 14px Georgia,serif;text-align:center;margin-top:10px">${esc(cap)}</div>` : '') +
+        const capHtml = cap ? `<div style="font:italic 14px Georgia,serif;text-align:center;margin-top:10px">${esc(cap)}</div>` : '';
+        const inner = posn === 'bottom' ? capHtml + img : img + capHtml;
+        return `<div style="box-sizing:border-box;flex:0 0 min(72%,220px);background:#FBF8F1;color:#2B2118;padding:10px 10px 14px;border-radius:4px;box-shadow:0 3px 12px rgba(0,0,0,.35);line-height:1.4;overflow-wrap:anywhere">${inner}` +
           enlarge(card, ci) + `</div>`;
       }).join('');
       return `${heading}<div tabindex="0" role="region" aria-label="${label}" style="display:flex;gap:14px;overflow-x:auto;padding:10px 4px">${tiles}</div>`;
@@ -305,10 +327,12 @@
     const bento = d.layout === 'bento';
     const tiles = cards.map((card, ci) => {
       const hero = bento && ci === 0;
-      const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative,
-        imgStyle + `;aspect-ratio:1/1;object-fit:cover;object-position:${pos};margin:0 0 10px`, 'square');
+      const posn = cardPos(card);
+      const img = posn === 'none' ? '' : imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative,
+        imgStyle + `;aspect-ratio:1/1;object-fit:cover;object-position:${pos};margin:${posn === 'bottom' ? '10px 0 0' : '0 0 10px'}`, 'square');
       const span = hero ? 'grid-column:span 2;grid-row:span 2;' : '';
-      return `<div style="box-sizing:border-box;min-width:0;${span}padding:14px;border-radius:12px;background:${p.panel};color:${p.text};border:1px solid ${p.accent}44;line-height:1.45;overflow-wrap:anywhere">${img}${textBits(card)}${enlarge(card, ci)}</div>`;
+      const inner = posn === 'bottom' ? textBits(card) + img : img + textBits(card);
+      return `<div style="box-sizing:border-box;min-width:0;${span}padding:14px;border-radius:12px;background:${p.panel};color:${p.text};border:1px solid ${p.accent}44;line-height:1.45;overflow-wrap:anywhere">${inner}${enlarge(card, ci)}</div>`;
     }).join('');
     const cols = bento
       ? 'repeat(auto-fit,minmax(min(100%,150px),1fr))'
@@ -323,28 +347,35 @@
     name: 'Text & Panel',
     thumbnail: '▭',
     menuGroup: 'structure', menuOrder: 2,
-    description: 'A styled panel with an optional eyebrow label, heading, body text, and image. The default block for premises, hooks, and section copy.',
+    description: 'A styled panel with an optional eyebrow label, heading, body text, and image. The default block for premises, hooks, and section copy. Image placement (imagePosition): top (banner), left/right (column beside the text), bottom, or none (hides the image, keeps URL/alt).',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the heading, e.g. WATCHTOWER // CASE FILE.' },
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Panel title.' },
       { key: 'body', type: 'markdown', label: 'Body', purpose: 'Main copy. Markdown-lite: **bold**, *italic*, links, blank-line paragraphs.' },
       { key: 'callout', type: 'toggle', label: 'Callout style', purpose: 'Accent left border and tinted fill, for warnings or alerts.' },
-      ...imageFields('image'),
-      { key: 'imagePosition', type: 'choice', label: 'Image position', options: ['top', 'bottom'], purpose: 'Where the image sits relative to the text.' }
+      ...imageClusterFields('image', IMAGE_POSITIONS)
     ],
     defaults: () => ({ eyebrow: '', heading: '', body: '', callout: false, imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'top' }),
     render(block, palette) {
       const d = block.data, p = palette;
-      const img = imageHtml(d.imageUrl, d.imageAlt, d.imageDecorative, imgStyle + ';margin:0 0 12px');
-      const imgBottom = imageHtml(d.imageUrl, d.imageAlt, d.imageDecorative, imgStyle + ';margin:12px 0 0');
+      const pos = resolveImagePosition(d.imagePosition, 'top');
       const extra = d.callout ? `;border-left:4px solid ${p.accent}` : '';
-      let inner = '';
-      if (d.imagePosition !== 'bottom') inner += img;
-      if (d.eyebrow) inner += `<div style="${eyebrowStyle(p)}">${esc(d.eyebrow)}</div>`;
-      if (d.heading) inner += `<div style="${headingStyle(p)}">${esc(d.heading)}</div>`;
-      inner += renderMarkdownLite(d.body, 'margin:0 0 10px');
-      if (d.imagePosition === 'bottom') inner += imgBottom;
-      return `<div style="${panelStyle(p, extra)}">${inner}</div>`;
+      let text = '';
+      if (d.eyebrow) text += `<div style="${eyebrowStyle(p)}">${esc(d.eyebrow)}</div>`;
+      if (d.heading) text += `<div style="${headingStyle(p)}">${esc(d.heading)}</div>`;
+      text += renderMarkdownLite(d.body, 'margin:0 0 10px');
+      if (pos === 'none') return `<div style="${panelStyle(p, extra)}">${text}</div>`;
+      if (pos === 'left' || pos === 'right') {
+        const img = imageHtml(d.imageUrl, d.imageAlt, d.imageDecorative, imgStyle);
+        if (!img) return `<div style="${panelStyle(p, extra)}">${text}</div>`;
+        const imgCol = `<div style="flex:0 1 220px;min-width:150px">${img}</div>`;
+        const textCol = `<div style="flex:1 1 260px;min-width:0">${text}</div>`;
+        const cols = pos === 'left' ? imgCol + textCol : textCol + imgCol;
+        return `<div style="${panelStyle(p, extra)}"><div style="display:flex;gap:16px;flex-wrap:wrap">${cols}</div></div>`;
+      }
+      const img = imageHtml(d.imageUrl, d.imageAlt, d.imageDecorative,
+        imgStyle + (pos === 'bottom' ? ';margin:12px 0 0' : ';margin:0 0 12px'));
+      return `<div style="${panelStyle(p, extra)}">${pos === 'bottom' ? text + img : img + text}</div>`;
     }
   });
 
@@ -375,7 +406,7 @@
     name: 'Gallery',
     thumbnail: '▦',
     menuGroup: 'structure', menuOrder: 5,
-    description: 'Repeatable cards in a swipeable row, wrapping grid, or moodboard layout (bento hero+tiles, square 2x2, polaroid strip). Cards can be text-only or carry an image, label, title, and caption. Aspect choice applies to swipe/grid; moodboard layouts crop square. Rules: swipe/grid for exhibits and portraits that must be read; bento/square/polaroid for mood and aesthetic, where images carry and captions whisper; polaroid captions are handwritten asides, not titles; do not mix document artwork into a moodboard — it will be cropped.',
+    description: 'Repeatable cards in a swipeable row, wrapping grid, or moodboard layout (bento hero+tiles, square 2x2, polaroid strip). Cards can be text-only or carry an image, label, title, and caption. Aspect choice applies to swipe/grid; moodboard layouts crop square. Rules: swipe/grid for exhibits and portraits that must be read; bento/square/polaroid for mood and aesthetic, where images carry and captions whisper; polaroid captions are handwritten asides, not titles; do not mix document artwork into a moodboard — it will be cropped. Per-card image placement (cards[].imagePosition): top, bottom, or none (hides that card image, keeps URL/alt); left/right do not apply inside gallery tiles.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Optional gallery title.' },
       { key: 'layout', type: 'choice', label: 'Layout', options: ['swipe', 'grid', 'bento', 'square', 'polaroid'], purpose: 'Swipe Row scrolls sideways; Wrapping Grid flows onto new rows; Bento is hero+tiles moodboard; Square is a 2x2 grid; Polaroid is a white-frame photo strip.' },
@@ -385,12 +416,12 @@
       {
         key: 'cards', type: 'list', label: 'Cards', purpose: 'One card per exhibit, portrait, or scene.',
         itemFields: [
-          ...imageFields('image'),
+          ...imageClusterFields('image', ['top', 'bottom', 'none']),
           { key: 'label', type: 'text', label: 'Label', purpose: 'Small label, e.g. EXHIBIT A.' },
           { key: 'title', type: 'text', label: 'Title', purpose: 'Card title.' },
           { key: 'caption', type: 'text', label: 'Caption', purpose: 'Short caption under the title.' }
         ],
-        itemDefaults: () => ({ imageUrl: '', imageAlt: '', imageDecorative: false, label: '', title: '', caption: '' })
+        itemDefaults: () => ({ imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'top', label: '', title: '', caption: '' })
       }
     ],
     defaults: () => ({ heading: '', layout: 'swipe', aspect: 'natural', cropPosition: 'center', enlargeImages: false, cards: [] }),
@@ -402,12 +433,15 @@
       const aspectCss = { landscape: 'aspect-ratio:3/2;object-fit:cover;', portrait: 'aspect-ratio:2/3;object-fit:cover;', square: 'aspect-ratio:1/1;object-fit:cover;' }[d.aspect] || '';
       const posCss = aspectCss ? `object-position:${d.cropPosition === 'top' ? 'top' : d.cropPosition === 'bottom' ? 'bottom' : 'center'};` : '';
       const cards = (d.cards || []).map((card, ci) => {
-        const img = imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative, imgStyle + ';' + aspectCss + posCss + 'margin:0 0 10px', d.aspect);
-        let inner = img;
-        if (card.label) inner += `<div style="${eyebrowStyle(p)}">${esc(card.label)}</div>`;
-        if (card.title) inner += `<div style="font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px">${esc(card.title)}</div>`;
-        if (card.caption) inner += `<div style="opacity:.85;font-size:.92rem">${esc(card.caption)}</div>`;
-        if (d.enlargeImages) inner += enlargeHtml(block.id + ':' + (card.id || ci), card.imageUrl, card.imageAlt, card.imageDecorative, [card.title, card.caption].filter(Boolean).join(' — '), p);
+        const posn = resolveImagePosition(card.imagePosition, 'top');
+        const img = posn === 'none' ? '' : imageHtml(card.imageUrl, card.imageAlt, card.imageDecorative,
+          imgStyle + ';' + aspectCss + posCss + (posn === 'bottom' ? 'margin:10px 0 0' : 'margin:0 0 10px'), d.aspect);
+        let text = '';
+        if (card.label) text += `<div style="${eyebrowStyle(p)}">${esc(card.label)}</div>`;
+        if (card.title) text += `<div style="font-weight:800;font-size:1.05rem;line-height:1.2;margin:2px 0 4px">${esc(card.title)}</div>`;
+        if (card.caption) text += `<div style="opacity:.85;font-size:.92rem">${esc(card.caption)}</div>`;
+        let inner = posn === 'bottom' ? text + img : img + text;
+        if (d.enlargeImages && posn !== 'none') inner += enlargeHtml(block.id + ':' + (card.id || ci), card.imageUrl, card.imageAlt, card.imageDecorative, [card.title, card.caption].filter(Boolean).join(' — '), p);
         const flex = d.layout === 'grid'
           ? 'box-sizing:border-box;min-width:0;padding:14px;border-radius:12px'
           : 'box-sizing:border-box;flex:0 0 min(82%,250px);scroll-snap-align:start;padding:14px;border-radius:12px';
@@ -426,7 +460,7 @@
     name: 'Nested Selector',
     thumbnail: '☰',
     menuGroup: 'structure', menuOrder: 6,
-    description: 'Two-level selector: exclusive outer items (forms, suits, dossiers), each with an optional image, intro, and inner readouts grouped per item. Inner state persists while switching outer items.',
+    description: 'Two-level selector: exclusive outer items (forms, suits, dossiers), each with an optional image, intro, and inner readouts grouped per item. Inner state persists while switching outer items. Per-item image placement (items[].imagePosition): top, left/right (column beside intro/readouts), bottom, or none (hides image and its enlarge button, keeps URL/alt).',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the heading.' },
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Selector title, e.g. LUNA // CONFIGURATION SELECTOR.' },
@@ -436,7 +470,7 @@
         itemFields: [
           { key: 'name', type: 'text', label: 'Name', purpose: 'Item name, e.g. Autonomous.' },
           { key: 'subtitle', type: 'text', label: 'Subtitle', purpose: 'Tagline, e.g. The Companion.' },
-          ...imageFields('image'),
+          ...imageClusterFields('image', IMAGE_POSITIONS),
           { key: 'intro', type: 'markdown', label: 'Intro', purpose: 'Optional copy above the readouts.' },
           {
             key: 'readouts', type: 'list', label: 'Inner readouts', purpose: 'Labelled disclosures inside this item only.',
@@ -447,7 +481,7 @@
             itemDefaults: () => ({ label: '', body: '' })
           }
         ],
-        itemDefaults: () => ({ name: '', subtitle: '', imageUrl: '', imageAlt: '', imageDecorative: false, intro: '', readouts: [{ id: generateId(), label: 'Sensors', body: '' }] })
+        itemDefaults: () => ({ name: '', subtitle: '', imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'top', intro: '', readouts: [{ id: generateId(), label: 'Sensors', body: '' }] })
       }
     ],
     defaults: () => ({ eyebrow: '', heading: '', enlargeImages: false, items: [] }),
@@ -457,14 +491,30 @@
       const items = (d.items || []).map((item, idx) => {
         const num = String(idx + 1).padStart(2, '0');
         const title = [item.name, item.subtitle].filter(Boolean).join(' · ');
-        const img = imageHtml(item.imageUrl, item.imageAlt, item.imageDecorative, imgStyle + ';margin:0 0 12px');
+        const pos = resolveImagePosition(item.imagePosition, 'top');
         const innerName = `bb-sel-${hashString(block.id + ':' + (item.id || idx))}`;
         const readouts = (item.readouts || []).map((r, ri) =>
           `<details name="${innerName}"${ri === 0 ? ' open' : ''} style="margin:6px 0;padding:8px 12px;border:1px solid ${p.accent}44;border-radius:8px;background:${p.background};color:${p.text}"><summary style="cursor:pointer;font-weight:700">${esc(r.label || 'Readout')}</summary><div style="margin-top:6px">${renderMarkdownLite(r.body, 'margin:0 0 8px')}</div></details>`
         ).join('');
-        const enlarge = d.enlargeImages
-          ? enlargeHtml(block.id + ':' + (item.id || idx), item.imageUrl, item.imageAlt, item.imageDecorative, title, p) : '';
-        return `<details name="${outerName}"${idx === 0 ? ' open' : ''} style="box-sizing:border-box;margin:8px 0;padding:12px 14px;border:1px solid ${p.accent}55;border-radius:10px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere"><summary style="cursor:pointer;font-weight:800">${num} / ${esc(title || 'Item')}</summary><div style="margin-top:10px">${img}${enlarge}${renderMarkdownLite(item.intro, 'margin:0 0 10px')}${readouts}</div></details>`;
+        const content = `${renderMarkdownLite(item.intro, 'margin:0 0 10px')}${readouts}`;
+        let inner = content;
+        if (pos !== 'none') {
+          const enlarge = d.enlargeImages
+            ? enlargeHtml(block.id + ':' + (item.id || idx), item.imageUrl, item.imageAlt, item.imageDecorative, title, p) : '';
+          if (pos === 'left' || pos === 'right') {
+            const img = imageHtml(item.imageUrl, item.imageAlt, item.imageDecorative, imgStyle);
+            if (img) {
+              const imgCol = `<div style="flex:0 1 220px;min-width:150px">${img}${enlarge}</div>`;
+              const textCol = `<div style="flex:1 1 260px;min-width:0">${content}</div>`;
+              inner = `<div style="display:flex;gap:16px;flex-wrap:wrap">${pos === 'left' ? imgCol + textCol : textCol + imgCol}</div>`;
+            }
+          } else {
+            const img = imageHtml(item.imageUrl, item.imageAlt, item.imageDecorative,
+              imgStyle + (pos === 'bottom' ? ';margin:12px 0 0' : ';margin:0 0 12px'));
+            inner = pos === 'bottom' ? `${content}${img}${enlarge}` : `${img}${enlarge}${content}`;
+          }
+        }
+        return `<details name="${outerName}"${idx === 0 ? ' open' : ''} style="box-sizing:border-box;margin:8px 0;padding:12px 14px;border:1px solid ${p.accent}55;border-radius:10px;background:${p.panel};color:${p.text};line-height:1.55;overflow-wrap:anywhere"><summary style="cursor:pointer;font-weight:800">${num} / ${esc(title || 'Item')}</summary><div style="margin-top:10px">${inner}</div></details>`;
       }).join('');
       let head = '';
       if (d.eyebrow) head += `<div style="${eyebrowStyle(p)};margin-top:12px">${esc(d.eyebrow)}</div>`;
@@ -478,7 +528,7 @@
     name: 'Chat Thread',
     thumbnail: '💬',
     menuGroup: 'artifacts', menuOrder: 1,
-    description: 'A fictional message thread: channel title, a speaker roster defined once (name, accent, optional avatar URL), and message rows that pick a speaker.',
+    description: 'A fictional message thread: channel title, a speaker roster defined once (name, accent, optional avatar URL), and message rows that pick a speaker. Per-speaker avatar placement (speakers[].avatarPosition): left, right, or none (hides the avatar, keeps URL/alt); top/bottom do not apply to a message row.',
     fields: [
       { key: 'channel', type: 'text', label: 'Channel title', purpose: 'Thread heading, e.g. #field-team.' },
       { key: 'subtitle', type: 'text', label: 'Subtitle', purpose: 'Optional line under the channel title.' },
@@ -487,9 +537,9 @@
         itemFields: [
           { key: 'name', type: 'text', label: 'Display name', purpose: 'Name shown on messages.' },
           { key: 'accent', type: 'color', label: 'Accent color', purpose: 'Speaker name/bubble accent.' },
-          ...imageFields('avatar')
+          ...imageClusterFields('avatar', ['left', 'right', 'none'], 'Avatar')
         ],
-        itemDefaults: () => ({ name: '', accent: '#35C4E8', avatarUrl: '', avatarAlt: '', avatarDecorative: true })
+        itemDefaults: () => ({ name: '', accent: '#35C4E8', avatarUrl: '', avatarAlt: '', avatarDecorative: true, avatarPosition: 'left' })
       },
       {
         key: 'messages', type: 'list', label: 'Messages', purpose: 'One row per message, in order.',
@@ -507,11 +557,13 @@
       const rows = (d.messages || []).map(msg => {
         const sp = speakers.get(msg.speakerId) || { name: 'Unknown', accent: p.accent };
         const accent = normalizeColor(sp.accent, p.accent);
-        const avatarSrc = imageSrc(sp.avatarUrl, 'square');
+        const avatarPos = resolveImagePosition(sp.avatarPosition, 'left');
+        const avatarSrc = avatarPos === 'none' ? '' : imageSrc(sp.avatarUrl, 'square');
         const avatar = avatarSrc
           ? `<img src="${esc(avatarSrc)}" alt="${esc(sp.avatarDecorative ? '' : (sp.avatarAlt || ''))}" loading="lazy" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex:0 0 auto">`
           : '';
-        return `<div style="display:flex;gap:10px;margin:0 0 10px;align-items:flex-start">${avatar}<div style="min-width:0"><div style="font-weight:800;color:${accent}">${esc(sp.name || 'Unknown')}</div><div style="background:${p.background};border:1px solid ${accent}55;border-radius:4px 12px 12px 12px;padding:8px 12px">${renderMarkdownLite(msg.text, 'margin:0 0 6px')}</div></div></div>`;
+        const bubble = `<div style="min-width:0"><div style="font-weight:800;color:${accent}">${esc(sp.name || 'Unknown')}</div><div style="background:${p.background};border:1px solid ${accent}55;border-radius:4px 12px 12px 12px;padding:8px 12px">${renderMarkdownLite(msg.text, 'margin:0 0 6px')}</div></div>`;
+        return `<div style="display:flex;gap:10px;margin:0 0 10px;align-items:flex-start">${avatarPos === 'right' ? bubble + avatar : avatar + bubble}</div>`;
       }).join('');
       let head = '';
       if (d.channel) head += `<div style="font-weight:800;font-size:1.1rem;color:${p.text}">${esc(d.channel)}</div>`;
@@ -564,16 +616,17 @@
     name: 'Image Exhibit',
     thumbnail: '🖼',
     menuGroup: 'structure', menuOrder: 7,
-    description: 'A framed image with caption, optional native enlarge (popover), and a labeled link to the original as fallback.',
+    description: 'A framed image with caption, optional native enlarge (popover), and a labeled link to the original as fallback. Image placement (imagePosition): top (shown) or none (whole exhibit hidden, URL/alt/caption kept for quick re-enable); other positions do not apply — the image is the block.',
     fields: [
-      ...imageFields('image'),
+      ...imageClusterFields('image', ['top', 'none']),
       { key: 'caption', type: 'text', label: 'Caption', purpose: 'Caption under the image.' },
       { key: 'enlarge', type: 'toggle', label: 'Enlarge button', purpose: 'Native popover enlargement. Buttons target the ID JanitorAI produces.' },
       { key: 'originalLabel', type: 'text', label: 'Original link label', purpose: 'Text of the fallback link to the full image.' }
     ],
-    defaults: () => ({ imageUrl: '', imageAlt: '', imageDecorative: false, caption: '', enlarge: true, originalLabel: 'View original' }),
+    defaults: () => ({ imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'top', caption: '', enlarge: true, originalLabel: 'View original' }),
     render(block, palette) {
       const d = block.data, p = palette;
+      if (resolveImagePosition(d.imagePosition, 'top') === 'none') return '';
       if (!imageSrc(d.imageUrl)) return '';
       const placeholder = isPlaceholderUrl(d.imageUrl) || isAssetRef(d.imageUrl);
       const url = imageSrc(d.imageUrl);
@@ -679,14 +732,12 @@
 
   registerBlock({
     type: 'stat_meters', name: 'Stat Meters', thumbnail: '📊', menuGroup: 'artifacts', menuOrder: 6,
-    description: 'Labeled stat bars with numeric readouts — Marvel Power Grid energy. Use for powers, threat levels, condition, reputation.',
+    description: 'Labeled stat bars with numeric readouts — Marvel Power Grid energy. Use for powers, threat levels, condition, reputation. Subject image placement (imagePosition): left/right (portrait column), top/bottom (banner), or none (hides the image, keeps URL/alt).',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Block title, e.g. POWER GRID.' },
       { key: 'max', type: 'number', label: 'Scale max', purpose: 'Top of scale, e.g. 7 for Marvel grid or 100.' },
-      { key: 'imageUrl', type: 'url', label: 'Subject image URL / placeholder', purpose: 'Who these stats belong to.' },
-      { key: 'imageAlt', type: 'text', label: 'Subject image alt text', purpose: 'Describe the subject.' },
-      { key: 'imagePosition', type: 'choice', label: 'Image position', purpose: 'Left column or banner on top.', options: ['left', 'top', 'none'] },
+      ...imageClusterFields('image', IMAGE_POSITIONS),
       { key: 'stats', type: 'list', label: 'Stats', purpose: 'One bar per stat.',
         itemFields: [
           { key: 'label', type: 'text', label: 'Label', purpose: 'Stat name.' },
@@ -696,7 +747,7 @@
         ],
         itemDefaults: () => ({ label: '', value: 0, color: '', note: '' }) }
     ],
-    defaults: () => ({ eyebrow: '', heading: '', max: 7, imageUrl: '', imageAlt: '', imagePosition: 'left', stats: [] }),
+    defaults: () => ({ eyebrow: '', heading: '', max: 7, imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'left', stats: [] }),
     render(block, palette) {
       const d = block.data;
       const max = Math.max(1, Number(d.max) || 7);
@@ -707,14 +758,19 @@
         return `<div style="margin:0 0 10px"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px"><span style="font-weight:700">${esc(s.label)}${s.note ? ` <span style="opacity:.75;font-weight:400">· ${esc(s.note)}</span>` : ''}</span><span style="font-family:monospace;font-weight:800">${v}/${max}</span></div><div style="height:10px;border-radius:5px;background:${palette.background};border:1px solid ${color}66;overflow:hidden"><div style="height:100%;width:${pct}%;background:${color};border-radius:5px"></div></div></div>`;
       }).join('');
       const head = `${eyebrowHtml(d.eyebrow, palette)}${headingHtml(d.heading, palette)}`;
-      const hasImg = d.imagePosition !== 'none' && imageSrc(d.imageUrl, d.imagePosition === 'top' ? 'banner' : 'portrait');
-      if (hasImg && d.imagePosition === 'top') {
-        const img = imageHtml(d.imageUrl, d.imageAlt, false, imgStyle + ';margin:0 0 12px', 'banner');
-        return `<div style="${panelStyle(palette)}">${img}${head}${rows}</div>`;
+      const pos = resolveImagePosition(d.imagePosition, 'left');
+      const banner = pos === 'top' || pos === 'bottom';
+      const hasImg = pos !== 'none' && imageSrc(d.imageUrl, banner ? 'banner' : 'portrait');
+      if (hasImg && banner) {
+        const img = imageHtml(d.imageUrl, d.imageAlt, d.imageDecorative,
+          imgStyle + (pos === 'bottom' ? ';margin:12px 0 0' : ';margin:0 0 12px'), 'banner');
+        return `<div style="${panelStyle(palette)}">${pos === 'bottom' ? head + rows + img : img + head + rows}</div>`;
       }
       if (hasImg) {
-        const img = imageHtml(d.imageUrl, d.imageAlt, false, 'display:block;width:100%;height:auto;border-radius:8px', 'portrait');
-        return `<div style="${panelStyle(palette)}"><div style="display:flex;gap:16px;flex-wrap:wrap"><div style="flex:0 1 180px;min-width:140px">${img}</div><div style="flex:1 1 260px;min-width:0">${head}${rows}</div></div></div>`;
+        const img = imageHtml(d.imageUrl, d.imageAlt, d.imageDecorative, 'display:block;width:100%;height:auto;border-radius:8px', 'portrait');
+        const imgCol = `<div style="flex:0 1 180px;min-width:140px">${img}</div>`;
+        const textCol = `<div style="flex:1 1 260px;min-width:0">${head}${rows}</div>`;
+        return `<div style="${panelStyle(palette)}"><div style="display:flex;gap:16px;flex-wrap:wrap">${pos === 'right' ? textCol + imgCol : imgCol + textCol}</div></div>`;
       }
       return `<div style="${panelStyle(palette)}">${head}${rows}</div>`;
     }
@@ -781,12 +837,11 @@
 
   registerBlock({
     type: 'tracklist', name: 'Tracklist', thumbnail: '🎵', menuGroup: 'artifacts', menuOrder: 11,
-    description: 'Spotify-esque album/track listing: cover slot, numbered rows, durations, one track playing. Bands, mood playlists, setlists.',
+    description: 'Spotify-esque album/track listing: cover slot, numbered rows, durations, one track playing. Bands, mood playlists, setlists. Cover placement (coverPosition): left/right (beside title), top (above title), bottom (after tracks), or none (hides cover, keeps URL/alt).',
     fields: [
       { key: 'title', type: 'text', label: 'Album / playlist title', purpose: 'Header title.' },
       { key: 'artist', type: 'text', label: 'Artist', purpose: 'Header subtitle.' },
-      { key: 'coverUrl', type: 'url', label: 'Cover image URL / placeholder', purpose: 'Album art slot.' },
-      { key: 'coverAlt', type: 'text', label: 'Cover alt text', purpose: 'Describe the art.' },
+      ...imageClusterFields('cover', IMAGE_POSITIONS, 'Cover'),
       { key: 'tracks', type: 'list', label: 'Tracks', purpose: 'One row per track.',
         itemFields: [
           { key: 'title', type: 'text', label: 'Title', purpose: 'Track name.' },
@@ -796,20 +851,34 @@
         ],
         itemDefaults: () => ({ title: '', artist: '', duration: '', playing: false }) }
     ],
-    defaults: () => ({ title: '', artist: '', coverUrl: '', coverAlt: '', tracks: [] }),
+    defaults: () => ({ title: '', artist: '', coverUrl: '', coverAlt: '', coverDecorative: false, coverPosition: 'left', tracks: [] }),
     render(block, palette) {
       const d = block.data;
-      const cover = imageSrc(d.coverUrl, 'square')
-        ? imageHtml(imageSrc(d.coverUrl, 'square'), d.coverAlt, false, 'display:block;width:96px;height:96px;object-fit:cover;border-radius:8px', 'square')
+      const coverPos = resolveImagePosition(d.coverPosition, 'left');
+      const cover = coverPos !== 'none' && imageSrc(d.coverUrl, 'square')
+        ? imageHtml(imageSrc(d.coverUrl, 'square'), d.coverAlt, d.coverDecorative, 'display:block;width:96px;height:96px;object-fit:cover;border-radius:8px', 'square')
         : '';
-      const header = `<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">${cover}<div style="min-width:0"><div style="font-size:1.25rem;font-weight:800;line-height:1.2">${esc(d.title)}</div><div style="opacity:.8">${esc(d.artist)}</div></div></div>`;
+      const titleHtml = `<div style="font-size:1.25rem;font-weight:800;line-height:1.2">${esc(d.title)}</div><div style="opacity:.8">${esc(d.artist)}</div>`;
+      let header;
+      if (!cover) {
+        header = `<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">${cover}<div style="min-width:0">${titleHtml}</div></div>`;
+      } else if (coverPos === 'right') {
+        header = `<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:0">${titleHtml}</div>${cover}</div>`;
+      } else if (coverPos === 'top') {
+        header = `<div style="margin-bottom:12px">${cover}<div style="min-width:0;margin-top:10px">${titleHtml}</div></div>`;
+      } else if (coverPos === 'bottom') {
+        header = `<div style="margin-bottom:12px"><div style="min-width:0">${titleHtml}</div></div>`;
+      } else {
+        header = `<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">${cover}<div style="min-width:0">${titleHtml}</div></div>`;
+      }
       const rows = (d.tracks || []).filter(t => String(t.title || '').trim()).map((t, i) => {
         const eq = t.playing
           ? `<span style="display:inline-flex;gap:2px;align-items:flex-end;height:12px"><span style="width:3px;height:8px;background:${palette.accent}"></span><span style="width:3px;height:12px;background:${palette.accent}"></span><span style="width:3px;height:6px;background:${palette.accent}"></span></span>`
           : `<span style="font-family:monospace;opacity:.7">${i + 1}</span>`;
         return `<div style="display:flex;gap:12px;align-items:center;padding:8px 10px;border-radius:8px;${t.playing ? `background:${palette.background};border:1px solid ${palette.accent}66` : ''}"><div style="width:20px;text-align:center;flex:none">${eq}</div><div style="flex:1;min-width:0"><div style="font-weight:${t.playing ? '800' : '600'};${t.playing ? `color:${palette.accent}` : ''}">${esc(t.title)}</div>${t.artist ? `<div style="opacity:.75;font-size:.88rem">${esc(t.artist)}</div>` : ''}</div><div style="font-family:monospace;opacity:.75;flex:none">${esc(t.duration)}</div></div>`;
       }).join('');
-      return `<div style="${panelStyle(palette)}">${header}${rows}</div>`;
+      const coverBottom = cover && coverPos === 'bottom' ? `<div style="margin-top:12px">${cover}</div>` : '';
+      return `<div style="${panelStyle(palette)}">${header}${rows}${coverBottom}</div>`;
     }
   });
 
@@ -902,7 +971,7 @@
 
   registerBlock({
     type: 'timeline', name: 'Timeline', thumbnail: '🛤️', menuGroup: 'artifacts', menuOrder: 5,
-    description: 'Chronology rail of story beats: era marker, title, and a short beat per entry, optionally with an image. Backstory and series continuity at a glance — "previously on" for ensemble and multi-bot arcs. Rules: 3 to 6 beats, each a turning point, not a summary of everything; markers are eras (YEAR 03, BEFORE THE FALL) unless exact dates matter; the last beat lands in the present tense of the opening scene; exercise spoiler judgment — tease what the chat will reveal, do not retell the whole bio in rail form.',
+    description: 'Chronology rail of story beats: era marker, title, and a short beat per entry, optionally with an image. Backstory and series continuity at a glance — "previously on" for ensemble and multi-bot arcs. Rules: 3 to 6 beats, each a turning point, not a summary of everything; markers are eras (YEAR 03, BEFORE THE FALL) unless exact dates matter; the last beat lands in the present tense of the opening scene; exercise spoiler judgment — tease what the chat will reveal, do not retell the whole bio in rail form. Per-beat image placement (entries[].imagePosition): bottom (after the beat, default), top, left/right (thumbnail column), or none (hides the image, keeps URL/alt).',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading, e.g. PREVIOUSLY ON.' },
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Block title.' },
@@ -911,14 +980,14 @@
           { key: 'marker', type: 'text', label: 'Marker', purpose: 'Era label, e.g. YEAR 03 or BEFORE THE FALL.' },
           { key: 'title', type: 'text', label: 'Title', purpose: 'Beat title, e.g. The Fallout.' },
           { key: 'body', type: 'markdown', label: 'Beat', purpose: 'One or two sentences. Markdown-lite supported.' },
-          ...imageFields('image')
+          ...imageClusterFields('image', IMAGE_POSITIONS)
         ],
-        itemDefaults: () => ({ marker: '', title: '', body: '', imageUrl: '', imageAlt: '', imageDecorative: false }) }
+        itemDefaults: () => ({ marker: '', title: '', body: '', imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'bottom' }) }
     ],
     defaults: () => ({ eyebrow: 'Previously on', heading: '', entries: [
-      { marker: 'YEAR 01', title: 'The Meeting', body: '', imageUrl: '', imageAlt: '', imageDecorative: false },
-      { marker: 'YEAR 03', title: 'The Fallout', body: '', imageUrl: '', imageAlt: '', imageDecorative: false },
-      { marker: 'NOW', title: 'The Return', body: '', imageUrl: '', imageAlt: '', imageDecorative: false }
+      { marker: 'YEAR 01', title: 'The Meeting', body: '', imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'bottom' },
+      { marker: 'YEAR 03', title: 'The Fallout', body: '', imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'bottom' },
+      { marker: 'NOW', title: 'The Return', body: '', imageUrl: '', imageAlt: '', imageDecorative: false, imagePosition: 'bottom' }
     ] }),
     render(block, palette) {
       const d = block.data, p = palette;
@@ -928,13 +997,28 @@
       if (!entries.length) return '';
       const rows = entries.map((e, i) => {
         const last = i === entries.length - 1;
-        const img = imageHtml(e.imageUrl, e.imageAlt, e.imageDecorative,
-          imgStyle + ';margin:8px 0 4px;max-height:220px;object-fit:cover', 'landscape');
-        return `<div style="position:relative;padding:0 0 ${last ? '2' : '18'}px 22px">` +
-          `<span style="position:absolute;left:-7px;top:3px;width:12px;height:12px;border-radius:50%;background:${p.accent};border:2px solid ${p.panel}"></span>` +
+        const pos = resolveImagePosition(e.imagePosition, 'bottom');
+        const text =
           (e.marker ? `<div style="font:700 11px monospace;letter-spacing:.18em;text-transform:uppercase;color:${p.accent}">${esc(e.marker)}</div>` : '') +
           (e.title ? `<div style="font-weight:800;font-size:1.05rem;line-height:1.25;margin:1px 0 3px">${esc(e.title)}</div>` : '') +
-          renderMarkdownLite(e.body, 'margin:0 0 6px') + img + `</div>`;
+          renderMarkdownLite(e.body, 'margin:0 0 6px');
+        let inner = text;
+        if (pos === 'left' || pos === 'right') {
+          const img = imageHtml(e.imageUrl, e.imageAlt, e.imageDecorative,
+            imgStyle + ';max-height:220px;object-fit:cover', 'landscape');
+          if (img) {
+            const imgCol = `<div style="flex:0 1 180px;min-width:120px">${img}</div>`;
+            const textCol = `<div style="flex:1 1 240px;min-width:0">${text}</div>`;
+            inner = `<div style="display:flex;gap:14px;flex-wrap:wrap">${pos === 'left' ? imgCol + textCol : textCol + imgCol}</div>`;
+          }
+        } else if (pos !== 'none') {
+          const img = imageHtml(e.imageUrl, e.imageAlt, e.imageDecorative,
+            imgStyle + (pos === 'top' ? ';margin:0 0 8px' : ';margin:8px 0 4px') + ';max-height:220px;object-fit:cover', 'landscape');
+          inner = pos === 'top' ? img + text : text + img;
+        }
+        return `<div style="position:relative;padding:0 0 ${last ? '2' : '18'}px 22px">` +
+          `<span style="position:absolute;left:-7px;top:3px;width:12px;height:12px;border-radius:50%;background:${p.accent};border:2px solid ${p.panel}"></span>` +
+          inner + `</div>`;
       }).join('');
       return `<div style="${panelStyle(p)}">${eyebrowHtml(d.eyebrow, p)}${headingHtml(d.heading, p)}` +
         `<div style="border-left:2px solid ${p.accent}66;margin:8px 0 2px 6px;padding-top:2px">${rows}</div></div>`;
@@ -1244,6 +1328,7 @@
       }
       data.themeApplied = data.theme;
     }
+    data.photoPosition = resolveImagePosition(data.photoPosition, 'right');
     data.time = String(data.time || '11:45').slice(0, 24);
     data.place = String(data.place || '').slice(0, 60);
     data.owner = String(data.owner || '').slice(0, 60);
@@ -1332,13 +1417,13 @@
 
   registerBlock({
     type: 'phone', name: 'Device', thumbnail: '📱', menuGroup: 'artifacts', menuOrder: 13,
-    description: 'A device artifact — one block, five themed skins (theme field): phone (personal inner life: messages, diary, photos), communicator (team ops: channels, unread badges, mission clock), terminal (system/logs: directories, host line, phosphor monospace), grimoire (magic/knowledge: chapters, warnings, marginalia), case_file (investigation: suspects, evidence, timeline tabs). Choose the device the character would actually carry; the theme is fiction, the mechanics are identical: device chrome (status bar, header widget, optional photo) over exclusive-accordion rows (icon, name, teasing badge) holding ordinary blocks in an internal scroll pane. Opening one row closes the others; readers excavate the character by tapping — a discovery artifact, not a container for the whole bio. Setting theme fills header defaults and seed rows only over empty/untouched values; supply your own time/place/owner/apps to override. 3–6 rows (hard cap 8); each row earns its place with a badge that teases in the theme idiom ("Draft · You ♡", "2 unread", "3 files", "read last", "14 items"). Do not duplicate the bio\'s main content inside it. Rows contain existing blocks: Messages/Ops -> chat_thread, Photos/Evidence -> gallery, Diary/Chapters -> text_panel/foldout entries, Logs/Timeline -> foldouts; nested foldouts inside rows create excavation depth. One device per bio, and not every bot needs one — restraint. Phone/communicator chrome derives from the bio palette; terminal/grimoire/case_file use fixed in-fiction surfaces. Per-row icon colors are free colors. A device may sit inside a section and sections may sit inside rows, but never a device inside a device. Photo is URL-only: placeholder:<slug> or asset:<slug>, never a real URL.',
+    description: 'A device artifact — one block, five themed skins (theme field): phone (personal inner life: messages, diary, photos), communicator (team ops: channels, unread badges, mission clock), terminal (system/logs: directories, host line, phosphor monospace), grimoire (magic/knowledge: chapters, warnings, marginalia), case_file (investigation: suspects, evidence, timeline tabs). Choose the device the character would actually carry; the theme is fiction, the mechanics are identical: device chrome (status bar, header widget, optional photo) over exclusive-accordion rows (icon, name, teasing badge) holding ordinary blocks in an internal scroll pane. Opening one row closes the others; readers excavate the character by tapping — a discovery artifact, not a container for the whole bio. Setting theme fills header defaults and seed rows only over empty/untouched values; supply your own time/place/owner/apps to override. 3–6 rows (hard cap 8); each row earns its place with a badge that teases in the theme idiom ("Draft · You ♡", "2 unread", "3 files", "read last", "14 items"). Do not duplicate the bio\'s main content inside it. Rows contain existing blocks: Messages/Ops -> chat_thread, Photos/Evidence -> gallery, Diary/Chapters -> text_panel/foldout entries, Logs/Timeline -> foldouts; nested foldouts inside rows create excavation depth. One device per bio, and not every bot needs one — restraint. Phone/communicator chrome derives from the bio palette; terminal/grimoire/case_file use fixed in-fiction surfaces. Per-row icon colors are free colors. A device may sit inside a section and sections may sit inside rows, but never a device inside a device. Photo is URL-only: placeholder:<slug> or asset:<slug>, never a real URL. Header photo placement (photoPosition): right (default), left, top/bottom (full-width in the header), or none (hides the photo, keeps URL/alt).',
     fields: [
       { key: 'theme', type: 'choice', label: 'Theme', purpose: 'Device skin: phone (personal), communicator (team ops), terminal (system/logs), grimoire (magic), case_file (investigation). Re-skins chrome and fills header/seed rows over untouched defaults only.', options: DEVICE_THEME_IDS },
       { key: 'time', type: 'text', label: 'Clock / header title', purpose: 'Status-bar and widget headline: 11:45 (phone), T-04:12 (communicator), > READY (terminal), Grimoire, CASE FILE.' },
       { key: 'place', type: 'text', label: 'Place / status line', purpose: 'Small uppercase line under the headline, e.g. Friday · Tokyo, HOST // ARCHIVE-07, Classification · Internal.' },
       { key: 'owner', type: 'text', label: 'Owner / unit label', purpose: 'Whose device this is, e.g. Reina’s phone, Unit comms, Property of —, Subject: —.' },
-      ...imageFields('photo'),
+      ...imageClusterFields('photo', IMAGE_POSITIONS, 'Photo'),
       { key: 'apps', type: 'list', label: 'Apps / rows', purpose: '3–6 rows (cap 8): apps, channels, directories, chapters, or tabs. Each: one-glyph icon, name, teasing badge, icon color, and child blocks.',
         itemDefaults: () => phoneAppDefaults(3),
         itemFields: [
@@ -1352,7 +1437,7 @@
     defaults: () => ({
       theme: 'phone', themeApplied: 'phone',
       time: '11:45', place: '', owner: '',
-      photoUrl: '', photoAlt: '', photoDecorative: false,
+      photoUrl: '', photoAlt: '', photoDecorative: false, photoPosition: 'right',
       apps: [0, 1, 2].map(i => ({ id: generateId(), ...phoneAppDefaults(i) }))
     }),
     render(block, palette) {
@@ -1365,9 +1450,21 @@
       // an accordion, and the bb-phone- prefix can't collide with
       // section/foldout bb-g- groups.
       const groupName = `bb-phone-${hashString(block.id || JSON.stringify(d))}`;
-      const photo = imageHtml(d.photoUrl, d.photoAlt, d.photoDecorative,
+      const photoPos = resolveImagePosition(d.photoPosition, 'right');
+      const photo = photoPos === 'none' ? '' : imageHtml(d.photoUrl, d.photoAlt, d.photoDecorative,
         `display:block;width:100%;height:128px;border-radius:${c.photoRadius};object-fit:cover;object-position:center 30%`, 'portrait');
-      const header = `<div style="display:flex;gap:12px;align-items:center;margin:0 8px 8px;padding:14px;background:${c.headerBg};border:1px solid ${c.headerBorder};border-radius:${c.headerRadius}"><div style="flex:1;min-width:0"><div style="font:${c.titleFont};line-height:1">${esc(d.time)}</div>${d.place ? `<div style="font:${c.placeFont};letter-spacing:1.3px;text-transform:uppercase">${esc(d.place)}</div>` : ''}${d.owner ? `<div style="font:${c.ownerFont};margin-top:10px;color:${c.ownerColor}">${esc(d.owner)}</div>` : ''}</div>${photo ? `<div style="width:43%;max-width:103px;flex:none">${photo}</div>` : ''}</div>`;
+      const headerText = `<div style="flex:1;min-width:0"><div style="font:${c.titleFont};line-height:1">${esc(d.time)}</div>${d.place ? `<div style="font:${c.placeFont};letter-spacing:1.3px;text-transform:uppercase">${esc(d.place)}</div>` : ''}${d.owner ? `<div style="font:${c.ownerFont};margin-top:10px;color:${c.ownerColor}">${esc(d.owner)}</div>` : ''}</div>`;
+      const headerStyle = `margin:0 8px 8px;padding:14px;background:${c.headerBg};border:1px solid ${c.headerBorder};border-radius:${c.headerRadius}`;
+      let header;
+      if (!photo) {
+        header = `<div style="display:flex;gap:12px;align-items:center;${headerStyle}">${headerText}</div>`;
+      } else if (photoPos === 'top' || photoPos === 'bottom') {
+        const photoWide = `<div style="width:100%">${photo}</div>`;
+        header = `<div style="display:flex;flex-direction:column;gap:12px;${headerStyle}">${photoPos === 'top' ? photoWide + headerText : headerText + photoWide}</div>`;
+      } else {
+        const photoCol = `<div style="width:43%;max-width:103px;flex:none">${photo}</div>`;
+        header = `<div style="display:flex;gap:12px;align-items:center;${headerStyle}">${photoPos === 'left' ? photoCol + headerText : headerText + photoCol}</div>`;
+      }
       const apps = d.apps.map(app => {
         const inner = (app.children || []).map(child => {
           const def = BLOCK_TYPES[child.type];
@@ -1387,12 +1484,291 @@
     }
   });
 
+
+  // ─── Creatable Bio Themes ─────────────────────────────────────────────
+  // A Bio Theme is a reusable team/series identity: palette (accent is
+  // the per-character slot) plus signature block defaults. Applying a
+  // theme sets the palette and fills signature fields only where an
+  // existing block still carries the generic default; edited blocks
+  // are never clobbered. The applied theme snapshot rides on the
+  // draft (draft.theme) so newly added blocks inherit the identity
+  // and the Bio Assistant can see/respect it. Divider labels and
+  // eyebrow text are content, not identity, so they are not captured.
+  const BIO_THEME_VERSION = 1;
+
+  function defaultBioThemeDefaults() {
+    return {
+      ornament: { preset: 'christmas', center: '⚜', motif: '❄ ༺ ✧ 🎄 ✦ 🔔 ✦', frame: true },
+      deviceTheme: 'phone',
+      tagPills: { style: 'outline', alignment: 'left' },
+      gallery: { layout: 'swipe', aspect: 'natural', cropPosition: 'center', enlargeImages: false },
+      divider: { style: 'rule', size: 'medium' }
+    };
+  }
+
+  const pickChoice = (value, options, fallback) => options.includes(value) ? value : fallback;
+
+  function normalizeBioTheme(input, opts = {}) {
+    const src = (input && typeof input === 'object') ? input : {};
+    const defaultsIn = (src.defaults && typeof src.defaults === 'object') ? src.defaults : {};
+    const generic = defaultBioThemeDefaults();
+    const ornamentIn = { ...generic.ornament, ...(defaultsIn.ornament || {}) };
+    const ornament = normalizeOrnamentData({
+      preset: pickChoice(ornamentIn.preset, ['custom', ...ORNAMENT_PRESETS.map(p => p.id)], 'custom'),
+      presetApplied: '',
+      center: String(ornamentIn.center || ''),
+      motif: String(ornamentIn.motif || ''),
+      frame: ornamentIn.frame !== false
+    });
+    const paletteIn = (src.palette && typeof src.palette === 'object') ? src.palette : {};
+    const palette = {};
+    for (const token of PALETTE_TOKENS) {
+      palette[token] = normalizeColor(paletteIn[token], DEFAULT_PALETTE[token]);
+    }
+    const name = String(src.name || 'Untitled theme').replace(/[<>]/g, '').trim().slice(0, 80) || 'Untitled theme';
+    const theme = {
+      id: opts.freshId ? generateId() : (String(src.id || '').trim().slice(0, 200) || generateId()),
+      name,
+      version: BIO_THEME_VERSION,
+      builtin: opts.builtin === true ? true : (opts.forceUser ? false : src.builtin === true),
+      palette,
+      defaults: {
+        ornament: {
+          preset: ornament.preset,
+          center: ornament.center || generic.ornament.center,
+          motif: ornament.motif || generic.ornament.motif,
+          frame: ornament.frame
+        },
+        deviceTheme: pickChoice(defaultsIn.deviceTheme, DEVICE_THEME_IDS, 'phone'),
+        tagPills: {
+          style: pickChoice(defaultsIn.tagPills && defaultsIn.tagPills.style, ['outline', 'filled', 'soft'], 'outline'),
+          alignment: pickChoice(defaultsIn.tagPills && defaultsIn.tagPills.alignment, ['left', 'center'], 'left')
+        },
+        gallery: {
+          layout: pickChoice(defaultsIn.gallery && defaultsIn.gallery.layout, ['swipe', 'grid', 'bento', 'square', 'polaroid'], 'swipe'),
+          aspect: pickChoice(defaultsIn.gallery && defaultsIn.gallery.aspect, ['natural', 'landscape', 'portrait', 'square'], 'natural'),
+          cropPosition: pickChoice(defaultsIn.gallery && defaultsIn.gallery.cropPosition, ['top', 'center', 'bottom'], 'center'),
+          enlargeImages: !!(defaultsIn.gallery && defaultsIn.gallery.enlargeImages)
+        },
+        divider: {
+          style: pickChoice(defaultsIn.divider && defaultsIn.divider.style, ['rule', 'ornament', 'space'], 'rule'),
+          size: pickChoice(defaultsIn.divider && defaultsIn.divider.size, ['small', 'medium', 'large'], 'medium')
+        }
+      }
+    };
+    if (src.createdAt) theme.createdAt = String(src.createdAt);
+    if (src.updatedAt) theme.updatedAt = String(src.updatedAt);
+    if (isHexColor(src.accentOverride)) theme.accentOverride = normalizeColor(src.accentOverride);
+    return theme;
+  }
+
+  const BUILTIN_BIO_THEMES = [
+    normalizeBioTheme({
+      id: 'builtin:young-justice', name: 'Young Justice', builtin: true,
+      palette: { background: '#081426', panel: '#10233F', text: '#F5F9FF', accent: '#38BDF8' },
+      defaults: {
+        ornament: { preset: 'sci-fi', center: '✶', motif: '✧ ⟨ ◇ 🛰 ✦ ☄ ✦', frame: true },
+        deviceTheme: 'communicator',
+        tagPills: { style: 'filled', alignment: 'center' },
+        gallery: { layout: 'grid', aspect: 'portrait', cropPosition: 'top', enlargeImages: false },
+        divider: { style: 'ornament', size: 'medium' }
+      }
+    }, { builtin: true }),
+    normalizeBioTheme({
+      id: 'builtin:avengers', name: 'Avengers', builtin: true,
+      palette: { background: '#0B1220', panel: '#16233A', text: '#F5F1E6', accent: '#C9A227' },
+      defaults: {
+        ornament: { preset: 'custom', center: '★', motif: '✦ ⟨ ◇ ★ ✦ ◇ ✦', frame: true },
+        deviceTheme: 'communicator',
+        tagPills: { style: 'filled', alignment: 'left' },
+        gallery: { layout: 'bento', aspect: 'natural', cropPosition: 'center', enlargeImages: false },
+        divider: { style: 'ornament', size: 'large' }
+      }
+    }, { builtin: true }),
+    normalizeBioTheme({
+      id: 'builtin:ssr-dossier', name: 'SSR Dossier', builtin: true,
+      palette: { background: '#17130E', panel: '#2A2118', text: '#F2E7D3', accent: '#C9A227' },
+      defaults: {
+        ornament: { preset: 'royal', center: '♛', motif: '♜ ༺ ✧ 👑 ✦ ⚜ ✦', frame: true },
+        deviceTheme: 'case_file',
+        tagPills: { style: 'outline', alignment: 'left' },
+        gallery: { layout: 'grid', aspect: 'landscape', cropPosition: 'center', enlargeImages: true },
+        divider: { style: 'rule', size: 'medium' }
+      }
+    }, { builtin: true })
+  ];
+
+  function bioThemeSummary(themeInput) {
+    const theme = normalizeBioTheme(themeInput);
+    const d = theme.defaults;
+    const ornament = d.ornament.preset === 'custom'
+      ? `custom ornament ${d.ornament.center}` : `${d.ornament.preset} ornament`;
+    return `${theme.name}: palette ${theme.palette.background}/${theme.palette.panel}/${theme.palette.text}, ` +
+      `accent slot ${theme.palette.accent}; ${d.deviceTheme} device, ${ornament}, ` +
+      `${d.tagPills.style}/${d.tagPills.alignment} pills, ${d.gallery.layout} gallery, ` +
+      `${d.divider.style}/${d.divider.size} divider`;
+  }
+
+  // Most-common signature among blocks of a type (ties: first seen), so
+  // capturing from a finished team bio records the identity the bio
+  // actually uses, not a one-off experiment later in the draft.
+  function modalSignature(blocks, type, extract) {
+    const counts = new Map();
+    for (const block of blocks) {
+      if (!block || block.type !== type || !block.data) continue;
+      const value = extract(block.data);
+      if (value === undefined) continue;
+      const key = JSON.stringify(value);
+      const entry = counts.get(key) || { value, count: 0, first: counts.size };
+      entry.count++;
+      counts.set(key, entry);
+    }
+    return [...counts.values()].sort((a, b) => b.count - a.count || a.first - b.first)[0]?.value;
+  }
+
+  function captureBioTheme(draft, name, existing) {
+    const blocks = flattenBlocks((draft && draft.blocks) || []);
+    const prior = draft && draft.theme ? normalizeBioTheme(draft.theme) : null;
+    const generic = defaultBioThemeDefaults();
+    const defaults = {
+      ornament: modalSignature(blocks, 'ornament_divider', d => {
+        const o = normalizeOrnamentData({ ...d, presetApplied: d.presetApplied || '' });
+        return { preset: o.preset, center: o.center, motif: o.motif, frame: o.frame };
+      }) || (prior && prior.defaults.ornament) || generic.ornament,
+      deviceTheme: modalSignature(blocks, 'phone', d =>
+        DEVICE_THEMES[d.theme] ? d.theme : 'phone') ||
+        (prior && prior.defaults.deviceTheme) || generic.deviceTheme,
+      tagPills: modalSignature(blocks, 'tag_pills', d => ({
+        style: d.style, alignment: d.alignment
+      })) || (prior && prior.defaults.tagPills) || generic.tagPills,
+      gallery: modalSignature(blocks, 'gallery', d => ({
+        layout: d.layout, aspect: d.aspect,
+        cropPosition: d.cropPosition, enlargeImages: !!d.enlargeImages
+      })) || (prior && prior.defaults.gallery) || generic.gallery,
+      divider: modalSignature(blocks, 'divider', d => ({
+        style: d.style, size: d.size
+      })) || (prior && prior.defaults.divider) || generic.divider
+    };
+    return normalizeBioTheme({
+      id: existing && !existing.builtin ? existing.id : undefined,
+      name: name || (existing && existing.name) || (prior && prior.name) || 'Untitled theme',
+      palette: { ...DEFAULT_PALETTE, ...((draft && draft.palette) || {}) },
+      defaults,
+      createdAt: existing && existing.createdAt
+    }, { forceUser: true });
+  }
+
+  // Signature fields a theme governs, per block type. Returns
+  // [field, themeValue] pairs; ornament/device handled specially.
+  function themeSignatureFields(type, theme) {
+    const d = theme.defaults;
+    switch (type) {
+      case 'tag_pills': return [['style', d.tagPills.style], ['alignment', d.tagPills.alignment]];
+      case 'gallery': return [['layout', d.gallery.layout], ['aspect', d.gallery.aspect],
+        ['cropPosition', d.gallery.cropPosition], ['enlargeImages', d.gallery.enlargeImages]];
+      case 'divider': return [['style', d.divider.style], ['size', d.divider.size]];
+      default: return [];
+    }
+  }
+
+  function childBlocksOf(block) {
+    const out = [];
+    if (!block || !block.data) return out;
+    if (Array.isArray(block.data.children)) out.push(...block.data.children);
+    if (Array.isArray(block.data.apps)) {
+      for (const app of block.data.apps) {
+        if (app && Array.isArray(app.children)) out.push(...app.children);
+      }
+    }
+    return out;
+  }
+
+  // mode 'new': signature fields take theme values (fresh block).
+  // mode 'missing': only fields absent from explicitData (Assistant /
+  // supplied data wins). mode 'generic': only fields still at the
+  // generic block default (applying to an existing draft).
+  function applyBioThemeDefaultsToBlock(block, themeInput, mode = 'new', explicitData = null) {
+    if (!block || !BLOCK_TYPES[block.type]) return block;
+    const theme = normalizeBioTheme(themeInput);
+    block.data = block.data || {};
+    const generic = BLOCK_TYPES[block.type].defaults();
+    const shouldSet = (field) => mode === 'new' ? true
+      : mode === 'missing' ? !(explicitData && field in explicitData)
+      : block.data[field] === generic[field];
+    if (block.type === 'ornament_divider') {
+      const fields = ['preset', 'center', 'motif', 'frame'];
+      const untouched = fields.every(f => block.data[f] === generic[f]);
+      if (mode === 'new' || untouched ||
+          (mode === 'missing' && fields.every(f => !(explicitData && f in explicitData)))) {
+        Object.assign(block.data, clone(theme.defaults.ornament));
+        block.data.presetApplied = theme.defaults.ornament.preset === 'custom'
+          ? '' : theme.defaults.ornament.preset;
+      }
+    } else if (block.type === 'phone') {
+      if (shouldSet('theme')) {
+        block.data.theme = theme.defaults.deviceTheme;
+        // Leave themeApplied at the previous skin so normalization
+        // re-seeds header/rows only over untouched defaults.
+        if (mode === 'new' && !block.data.themeApplied) block.data.themeApplied = 'phone';
+      }
+    } else {
+      for (const [field, value] of themeSignatureFields(block.type, theme)) {
+        if (shouldSet(field)) block.data[field] = value;
+      }
+    }
+    for (const child of childBlocksOf(block)) {
+      // Supplied children: explicit fields win; generic/untouched
+      // signature fields adopt the theme.
+      applyBioThemeDefaultsToBlock(child, theme, mode === 'new' ? 'generic' : mode);
+    }
+    return block;
+  }
+
+  function applyBioThemeToDraft(draft, themeInput, accentOverride) {
+    const theme = normalizeBioTheme(themeInput);
+    const accent = isHexColor(accentOverride)
+      ? normalizeColor(accentOverride) : theme.palette.accent;
+    const next = clone(draft || {});
+    next.palette = { ...theme.palette, accent };
+    next.blocks = Array.isArray(next.blocks) ? next.blocks : [];
+    for (const block of next.blocks) {
+      applyBioThemeDefaultsToBlock(block, theme, 'generic');
+      normalizeBlock(block);
+    }
+    next.theme = {
+      ...theme,
+      palette: { ...theme.palette, accent },
+      ...(accent !== theme.palette.accent ? { accentOverride: accent } : {})
+    };
+    delete next.theme.createdAt;
+    delete next.theme.updatedAt;
+    return next;
+  }
+
+  function serializeBioTheme(themeInput) {
+    const theme = normalizeBioTheme(themeInput, { forceUser: true });
+    delete theme.createdAt;
+    delete theme.updatedAt;
+    return JSON.stringify({ kind: 'anansi-bio-theme', version: BIO_THEME_VERSION, theme }, null, 2);
+  }
+
+  function parseBioThemeImport(text) {
+    let parsed;
+    try { parsed = JSON.parse(String(text ?? '')); }
+    catch (e) { throw new Error('Theme file is not valid JSON.'); }
+    const raw = parsed && parsed.kind === 'anansi-bio-theme' ? parsed.theme : parsed;
+    if (!raw || typeof raw !== 'object' || !raw.palette || !raw.defaults) {
+      throw new Error('Theme file does not contain a Bio Theme (palette + defaults).');
+    }
+    return normalizeBioTheme(raw, { freshId: true, forceUser: true });
+  }
+
   // ─── Draft construction & operations ────────────────────────────────────
   // Every edit — UI or future AI proposal — goes through applyOperation,
   // which validates and returns a new draft. Invalid operations throw
   // with field-level errors and leave the draft untouched.
 
-  function newBlock(type) {
+  function newBlock(type, theme) {
     const def = BLOCK_TYPES[type];
     if (!def) throw new Error(`Unknown block type: ${type}`);
     const data = def.defaults();
@@ -1403,7 +1779,12 @@
         data[field.key] = data[field.key].map(item => ensureItemIds(field, item));
       }
     }
-    return { id: generateId(), type, data, overrides: {} };
+    const block = { id: generateId(), type, data, overrides: {} };
+    if (theme) {
+      applyBioThemeDefaultsToBlock(block, theme, 'new');
+      normalizeBlock(block);
+    }
+    return block;
   }
 
   function ensureItemIds(field, item) {
@@ -1461,7 +1842,11 @@
     block.overrides = block.overrides || {};
     for (const field of def.fields) {
       if (field.type === 'list' && Array.isArray(block.data[field.key])) {
-        block.data[field.key] = block.data[field.key].map(item => ensureItemIds(field, item));
+        // Merge item defaults under existing items so legacy drafts
+        // gain newer fields (e.g. imagePosition) with legacy values;
+        // rendering treats absent values the same way.
+        block.data[field.key] = block.data[field.key].map(item =>
+          ensureItemIds(field, { ...(field.itemDefaults ? field.itemDefaults() : {}), ...(item || {}) }));
       }
       if (field.type === 'blocks') {
         const children = Array.isArray(block.data[field.key]) ? block.data[field.key] : [];
@@ -1654,11 +2039,13 @@
    * Ops: addBlock{type,index?} updateBlock{id,patch} moveBlock{id,toIndex}
    *      duplicateBlock{id} deleteBlock{id} setPalette{palette}
    *      setOverride{id,token,value|null} replaceDraft{draft}
+   *      applyTheme{theme,accent?} setDraftTheme{theme|null}
    */
   function applyOperation(draft, op) {
     const next = clone(draft);
     next.blocks = next.blocks || [];
     next.palette = { ...DEFAULT_PALETTE, ...(next.palette || {}) };
+    if (next.theme) next.theme = normalizeBioTheme(next.theme);
     const findIdx = (id) => next.blocks.findIndex(b => b.id === id);
 
     switch (op.kind) {
@@ -1667,6 +2054,9 @@
         if (op.id) block.id = String(op.id);
         if (op.data && typeof op.data === 'object') {
           block.data = { ...block.data, ...clone(op.data) };
+          if (next.theme) applyBioThemeDefaultsToBlock(block, next.theme, 'missing', op.data);
+        } else if (next.theme) {
+          applyBioThemeDefaultsToBlock(block, next.theme, 'new');
         }
         normalizeBlock(block);
         if (op.overrides && typeof op.overrides === 'object') block.overrides = clone(op.overrides);
@@ -1755,11 +2145,29 @@
         else next.blocks[i].overrides[op.token] = op.value;
         break;
       }
+      case 'applyTheme': {
+        const themed = applyBioThemeToDraft(next, op.theme, op.accent);
+        next.palette = themed.palette;
+        next.blocks = themed.blocks;
+        next.theme = themed.theme;
+        break;
+      }
+      case 'setDraftTheme': {
+        if (op.theme) next.theme = normalizeBioTheme(op.theme);
+        else delete next.theme;
+        break;
+      }
       case 'replaceDraft': {
         const incoming = clone(op.draft || {});
         next.palette = { ...DEFAULT_PALETTE, ...(incoming.palette || {}) };
-        next.blocks = (Array.isArray(incoming.blocks) ? incoming.blocks : []).map(b =>
-          normalizeBlock({ overrides: {}, ...b, id: b.id || generateId(), data: b.data || {} }));
+        if (incoming.theme) next.theme = normalizeBioTheme(incoming.theme);
+        // No incoming theme: preserve the applied identity across a
+        // rebuild; signature defaults fill only absent fields.
+        next.blocks = (Array.isArray(incoming.blocks) ? incoming.blocks : []).map(b => {
+          const block = { overrides: {}, ...b, id: b.id || generateId(), data: b.data || {} };
+          if (next.theme) applyBioThemeDefaultsToBlock(block, next.theme, 'missing', b.data || {});
+          return normalizeBlock(block);
+        });
         break;
       }
       default:
@@ -1800,7 +2208,8 @@
 
   function collectWarnings(draft) {
     const warnings = [];
-    const checkImage = (url, alt, decorative, where) => {
+    const checkImage = (url, alt, decorative, where, hidden) => {
+      if (hidden) return; // position none: slot retained on purpose
       if (isPlaceholderUrl(url)) {
         warnings.push({ kind: 'placeholder', message: `${where} still has an unresolved image placeholder (${url.trim()}) — plug in a real URL in Bio Builder.` });
       }
@@ -1829,7 +2238,7 @@
         }
         if (block.type === 'phone') {
           const label = d.owner ? `Phone "${d.owner}"` : 'Phone';
-          checkImage(d.photoUrl, d.photoAlt, d.photoDecorative, label + where);
+          checkImage(d.photoUrl, d.photoAlt, d.photoDecorative, label + where, d.photoPosition === 'none');
           if (!(d.apps || []).length) {
             warnings.push({ kind: 'empty-phone', message: `${label} has no rows.` });
           }
@@ -1848,15 +2257,18 @@
           if (!(d.entries || []).length) {
             warnings.push({ kind: 'empty-timeline', message: `Timeline${where} has no beats and will not render.` });
           }
-          (d.entries || []).forEach((e, i) => checkImage(e.imageUrl, e.imageAlt, e.imageDecorative, `Timeline beat ${i + 1}${where}`));
+          (d.entries || []).forEach((e, i) => checkImage(e.imageUrl, e.imageAlt, e.imageDecorative, `Timeline beat ${i + 1}${where}`, e.imagePosition === 'none'));
         }
         if (block.type === 'vitals' && !(d.facts || []).some(f => String(f.value || '').trim())) {
           warnings.push({ kind: 'empty-vitals', message: `Vitals Grid${where} has no fact values yet.` });
         }
-        if (block.type === 'text_panel' || block.type === 'image_exhibit') checkImage(d.imageUrl, d.imageAlt, d.imageDecorative, def.name + where);
-        if (block.type === 'gallery') (d.cards || []).forEach((c, i) => checkImage(c.imageUrl, c.imageAlt, c.imageDecorative, `Gallery card ${i + 1}${where}`));
-        if (block.type === 'nested_selector') (d.items || []).forEach((it, i) => checkImage(it.imageUrl, it.imageAlt, it.imageDecorative, `Selector item ${i + 1}${where}`));
-        if (block.type === 'chat_thread') (d.speakers || []).forEach(sp => checkImage(sp.avatarUrl, sp.avatarAlt, sp.avatarDecorative, `Speaker ${sp.name || ''}`.trim() + where));
+        if (block.type === 'text_panel' || block.type === 'image_exhibit' || block.type === 'stat_meters') {
+          checkImage(d.imageUrl, d.imageAlt, d.imageDecorative, def.name + where, d.imagePosition === 'none');
+        }
+        if (block.type === 'tracklist') checkImage(d.coverUrl, d.coverAlt, d.coverDecorative, def.name + where, d.coverPosition === 'none');
+        if (block.type === 'gallery') (d.cards || []).forEach((c, i) => checkImage(c.imageUrl, c.imageAlt, c.imageDecorative, `Gallery card ${i + 1}${where}`, c.imagePosition === 'none'));
+        if (block.type === 'nested_selector') (d.items || []).forEach((it, i) => checkImage(it.imageUrl, it.imageAlt, it.imageDecorative, `Selector item ${i + 1}${where}`, it.imagePosition === 'none'));
+        if (block.type === 'chat_thread') (d.speakers || []).forEach(sp => checkImage(sp.avatarUrl, sp.avatarAlt, sp.avatarDecorative, `Speaker ${sp.name || ''}`.trim() + where, sp.avatarPosition === 'none'));
       }
     };
     walkBlocks(draft.blocks, '');
@@ -1898,7 +2310,7 @@
   // clone, and summarize the diff. The draft is never touched on failure.
 
   const PROPOSAL_OPS = ['addBlock', 'updateBlock', 'moveBlock', 'duplicateBlock',
-    'deleteBlock', 'setPalette', 'setOverride', 'setBlockLabel', 'replaceDraft'];
+    'deleteBlock', 'setPalette', 'setOverride', 'setBlockLabel', 'replaceDraft', 'applyTheme'];
 
   function contrastWarnings(palette) {
     const warnings = [];
@@ -2027,8 +2439,32 @@
     // referencing a temp id are rewritten.
     const tempIds = new Map();
     let next = clone(draft);
+    const themeCatalog = [...BUILTIN_BIO_THEMES,
+      ...((opts.bioThemes || []).map(t => normalizeBioTheme(t)))];
     for (let rawOp of ops) {
       let op = restore(rawOp);
+      if (op.kind === 'applyTheme') {
+        // The model names a saved/built-in theme; it cannot invent a
+        // theme object. Resolution happens here against the catalog
+        // the Assistant tab supplied, accent is the character slot.
+        const wantedId = String(op.themeId || (op.theme && op.theme.id) || '');
+        const wantedName = String(op.themeName || (typeof op.theme === 'string' ? op.theme : '') || '')
+          .trim().toLowerCase();
+        const found = themeCatalog.find(t =>
+          (wantedId && t.id === wantedId) ||
+          (wantedName && t.name.toLowerCase() === wantedName));
+        if (!found) {
+          const err = new Error(`Unknown Bio Theme "${op.themeName || op.theme || op.themeId || ''}" — only saved or built-in themes can be applied.`);
+          err.validationErrors = [{ path: 'operations.applyTheme', message: err.message }];
+          throw err;
+        }
+        if (op.accent !== undefined && op.accent !== null && op.accent !== '' && !isHexColor(op.accent)) {
+          const err = new Error('applyTheme accent must be a hex color.');
+          err.validationErrors = [{ path: 'operations.applyTheme.accent', message: err.message }];
+          throw err;
+        }
+        op = { kind: 'applyTheme', theme: found, accent: op.accent || undefined };
+      }
       if (op.kind === 'addBlock' && (op.tempId || op.id)) {
         const temp = String(op.tempId || op.id);
         if (!tempIds.has(temp)) tempIds.set(temp, generateId());
@@ -2116,6 +2552,14 @@
     if (removed.length) lines.push(`Removed: ${removed.join(', ')}`);
     if (edited.length) lines.push(`Edited: ${edited.join(', ')}`);
     if (paletteChanges.length) lines.push(`Palette: ${paletteChanges.join('; ')}`);
+    const themeBefore = before.theme ? normalizeBioTheme(before.theme) : null;
+    const themeAfter = after.theme ? normalizeBioTheme(after.theme) : null;
+    if ((themeBefore && themeBefore.id) !== (themeAfter && themeAfter.id) ||
+        (themeBefore && themeBefore.palette.accent) !== (themeAfter && themeAfter.palette.accent)) {
+      lines.push(themeAfter
+        ? `Bio Theme applied: ${themeAfter.name} (accent ${themeAfter.palette.accent})`
+        : 'Bio Theme removed');
+    }
     if (!lines.length) lines.push('No changes.');
     // Completeness check (Daedalus post-mortem): flag content a
     // proposal drops without an explicit delete, whole-draft
@@ -2205,6 +2649,7 @@
     placeholderImageUrl,
     imageSrc,
     PLACEHOLDER_VARIANTS,
+    IMAGE_POSITIONS,
     contrastWarnings,
     parseProposal,
     applyProposal,
@@ -2220,6 +2665,15 @@
     DEVICE_THEMES,
     DEVICE_THEME_IDS,
     phoneAppDefaults,
+    BIO_THEME_VERSION,
+    BUILTIN_BIO_THEMES,
+    normalizeBioTheme,
+    captureBioTheme,
+    applyBioThemeToDraft,
+    applyBioThemeDefaultsToBlock,
+    bioThemeSummary,
+    serializeBioTheme,
+    parseBioThemeImport,
     parseMoneyToCents,
     formatMoney
   };

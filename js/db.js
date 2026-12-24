@@ -1,7 +1,7 @@
 /**
  * db.js - IndexedDB wrapper for Anansi Forge.
  * 
- * Database: "anansi-forge" v14
+ * Database: "anansi-forge" v15
  * Stores:
  *   - "vault_components" (keyPath: "id")
  *   - "projects" (keyPath: "id")
@@ -10,7 +10,7 @@
 
 (() => {
   const DB_NAME = 'anansi-forge';
-  const DB_VERSION = 14;
+  const DB_VERSION = 15;
 
   // --- Overhaul go-live baseline (1.8) ---
   // Bradley sets OVERHAUL_GO_LIVE_ISO to the ISO timestamp of the moment
@@ -276,6 +276,15 @@
           const baStore = db.createObjectStore('bio_assistant_sessions', { keyPath: 'id' });
           baStore.createIndex('projectId', 'projectId', { unique: false });
           baStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+
+        // 15. Bio Themes (v15) — creatable team/series identities for
+        // Bio Builder: palette + signature block defaults. Small text
+        // records; included in backups (unlike Assistant sessions).
+        if (!db.objectStoreNames.contains('bio_themes')) {
+          const btStore = db.createObjectStore('bio_themes', { keyPath: 'id' });
+          btStore.createIndex('name', 'name', { unique: false });
+          btStore.createIndex('updatedAt', 'updatedAt', { unique: false });
         }
 
         // 11. Universes & Genres Store
@@ -554,6 +563,46 @@
     if (!db.objectStoreNames.contains('bio_builder_records')) return;
     const tx = db.transaction('bio_builder_records', 'readwrite');
     return promisify(tx.objectStore('bio_builder_records').delete(projectId));
+  }
+
+  // --- Bio Themes ---
+  // { id, name, version, builtin:false, palette, defaults,
+  //   createdAt, updatedAt }. Built-in themes live in bio_core.js and
+  // are never stored; only Bradley's saved themes land here.
+
+  async function getAllBioThemes() {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('bio_themes')) return [];
+    const tx = db.transaction('bio_themes', 'readonly');
+    const rows = await promisify(tx.objectStore('bio_themes').getAll());
+    return (rows || []).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }
+
+  async function saveBioTheme(theme) {
+    if (!theme || !theme.name) throw new Error('Bio Theme needs a name.');
+    markVaultDirty();
+    const db = dbInstance || await initDB();
+    const existing = theme.id ? await promisify(
+      db.transaction('bio_themes', 'readonly').objectStore('bio_themes').get(theme.id)) : null;
+    const now = new Date().toISOString();
+    const toSave = {
+      ...theme,
+      id: theme.id || generateId(),
+      builtin: false,
+      createdAt: theme.createdAt || existing?.createdAt || now,
+      updatedAt: now
+    };
+    const tx = db.transaction('bio_themes', 'readwrite');
+    await promisify(tx.objectStore('bio_themes').put(toSave));
+    return toSave;
+  }
+
+  async function deleteBioTheme(id) {
+    markVaultDirty();
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('bio_themes')) return;
+    const tx = db.transaction('bio_themes', 'readwrite');
+    return promisify(tx.objectStore('bio_themes').delete(id));
   }
 
   // --- Bio Assistant Sessions ---
@@ -1504,6 +1553,7 @@
     const personas = await getAllPersonas();
     const trackerRecords = await getAllTrackerRecords();
     const bioBuilderRecords = await getAllBioBuilderRecords();
+    const bioThemes = await getAllBioThemes();
 
     let component_versions = [];
     let activity_log = [];
@@ -1549,6 +1599,7 @@
       personas,
       trackerRecords,
       bioBuilderRecords,
+      bioThemes,
       component_versions,
       activity_log,
       covers,
@@ -1576,6 +1627,7 @@
     push('personas', 'Personas', await getAllPersonas());
     push('trackerRecords', 'Tracker records', await getAllTrackerRecords());
     push('bioBuilderRecords', 'Bio builder records', await getAllBioBuilderRecords());
+    push('bioThemes', 'Bio Themes', await getAllBioThemes());
     push('universes', 'Universes', await getAllUniverses());
     try {
       const db = dbInstance || await initDB();
@@ -1613,8 +1665,8 @@
     }
     const db = dbInstance || await initDB();
 
-    const stores = ['vault_components', 'projects', 'personas', 'tracker_records', 'component_versions', 'activity_log', 'covers', 'universes'];
-    const keys = ['components', 'projects', 'personas', 'trackerRecords', 'component_versions', 'activity_log', 'covers', 'universes'];
+    const stores = ['vault_components', 'projects', 'personas', 'tracker_records', 'component_versions', 'activity_log', 'covers', 'universes', 'bio_themes'];
+    const keys = ['components', 'projects', 'personas', 'trackerRecords', 'component_versions', 'activity_log', 'covers', 'universes', 'bioThemes'];
 
     let imported = 0;
     let skipped = 0;
@@ -1753,6 +1805,9 @@
     getAllBioBuilderRecords,
     saveBioBuilderRecord,
     deleteBioBuilderRecord,
+    getAllBioThemes,
+    saveBioTheme,
+    deleteBioTheme,
     getBioAssistantSessions,
     getBioAssistantSession,
     saveBioAssistantSession,
