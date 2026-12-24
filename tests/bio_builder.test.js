@@ -1279,6 +1279,15 @@ test('guide standalone: shareable page mounts renderer without app boot', () => 
   assert.ok(html.includes('data-guide-share'), 'standalone share affordance');
   assert.ok(html.includes('AI is optional here'), 'standalone AI-optional emphasis');
   assert.ok(!Guide.renderGuideHTML(Core).includes('guide-footer'), 'in-app guide has no standalone footer');
+  // Scroll regression (Dec 24 2026): app locks html+body overflow hidden;
+  // standalone must unlock BOTH or the viewport cannot scroll.
+  assert.ok(page.includes('<html lang="en" class="guide-standalone">'), 'standalone html carries unlock class');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  assert.ok(/html\.guide-standalone[\s\S]{0,200}?overflow-y:\s*auto/.test(css), 'standalone html scrolls vertically');
+  assert.ok(/html\.guide-standalone[\s\S]{0,200}?height:\s*auto/.test(css), 'standalone html height unlocked');
+  assert.ok(/body\.guide-standalone \{[\s\S]{0,400}?overflow:\s*visible/.test(css), 'standalone body does not trap scroll');
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(!indexHtml.includes('guide-standalone'), 'in-app page keeps app viewport lock');
 });
 
 console.log('\n' + passed + ' tests passed.');
