@@ -1198,7 +1198,12 @@ test('guide: renders, reference generated from registry, demos live, nav wired',
     const rendered = Core.renderDraft(Guide.demos.themeDemoDraft(Core, theme));
     assert.ok(rendered.includes(theme.palette.background), 'theme demo applies ' + theme.name);
   }
-  assert.ok(!/https?:\/\//.test(html), 'guide has no external references');
+  // No external references except the canonical share URL the
+  // "Share this guide" affordance copies (Phase 3).
+  assert.ok(!/https?:\/\//.test(html.split(Guide.GUIDE_URL).join('')), 'guide has no external references beyond its own share URL');
+  assert.ok(html.includes('data-guide-share'), 'in-app guide has share affordance');
+  assert.ok(html.includes('Share this guide'), 'share affordance labeled');
+  assert.ok(html.includes('href="guide.html"'), 'in-app guide links the shareable page');
   // Getting Started spine + feature map (Bradley, Dec 24 2026): order
   // is hook -> getting started -> feature map -> promises/demos.
   assert.ok(html.indexOf('id="guide-getting-started"') < html.indexOf('id="guide-feature-map"'), 'getting started before feature map');
@@ -1242,5 +1247,38 @@ test('guide: renders, reference generated from registry, demos live, nav wired',
   assert.ok(app.includes("showView('guide-view')"), 'app routes to guide view');
 });
 
-console.log(`
-${passed} tests passed.`);
+test('guide standalone: shareable page mounts renderer without app boot', () => {
+  const Guide = require('../js/guide.js');
+  const page = fs.readFileSync(path.join(__dirname, '..', 'guide.html'), 'utf8');
+  for (const needle of ['<title>AnansiForge Guide', 'name="description"', 'rel="canonical"',
+    'property="og:title"', 'property="og:description"', 'property="og:url"', 'name="twitter:card"',
+    Guide.GUIDE_URL]) {
+    assert.ok(page.includes(needle), 'guide.html head: ' + needle);
+  }
+  assert.ok(page.includes('js/bio_builder/bio_core.js?v='), 'standalone loads registry');
+  assert.ok(page.includes('js/guide.js?v='), 'standalone loads guide renderer');
+  assert.ok(page.includes('style.css?v='), 'standalone loads stylesheet');
+  for (const banned of ['js/app.js', 'js/db.js', 'js/llm.js', 'mission-control', 'bio_builder_tab', 'bio_assistant_tab']) {
+    assert.ok(!page.includes(banned), 'standalone does not load ' + banned);
+  }
+  assert.ok(page.includes('mountGuide') && page.includes('standalone: true'), 'standalone mounts in standalone mode');
+  assert.ok(page.includes('id="guide-root"'), 'standalone mount root');
+  const external = page.match(/https?:\/\/[^"'\s]+/g) || [];
+  for (const url of external) {
+    assert.ok(url.startsWith('https://annabellecaprine.github.io/AnansiForge/') || url === 'http://www.w3.org/2000/svg', 'standalone external ref same-origin: ' + url); // w3.org = favicon SVG namespace, never fetched
+  }
+  const html = Guide.renderGuideHTML(Core, { standalone: true });
+  for (const id of ['guide-hook', 'guide-getting-started', 'guide-feature-map', 'guide-demos', 'guide-reference']) {
+    assert.ok(html.includes('id="' + id + '"'), 'standalone section ' + id);
+  }
+  const grouped = Core.menuBlockGroups().reduce((n, g) => n + g.types.length, 0);
+  assert.strictEqual((html.match(/class="guide-block-card"/g) || []).length, grouped,
+    'standalone reference matches grouped registry');
+  assert.ok(html.includes('Open AnansiForge'), 'standalone CTA into the Forge');
+  assert.ok(html.includes('href="./"'), 'standalone CTA targets app root');
+  assert.ok(html.includes('data-guide-share'), 'standalone share affordance');
+  assert.ok(html.includes('AI is optional here'), 'standalone AI-optional emphasis');
+  assert.ok(!Guide.renderGuideHTML(Core).includes('guide-footer'), 'in-app guide has no standalone footer');
+});
+
+console.log('\n' + passed + ' tests passed.');

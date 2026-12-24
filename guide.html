@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AnansiForge Guide — what it can do for you</title>
+  <meta name="description"
+    content="A modular studio for character bots: build characters once, assemble ensembles, and ship JanitorAI bios that survive. Getting started, feature map, live demos, and the full block reference. AI Assist is optional — no account, no API key.">
+  <link rel="canonical" href="https://annabellecaprine.github.io/AnansiForge/guide.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AnansiForge">
+  <meta property="og:title" content="AnansiForge Guide — what it can do for you">
+  <meta property="og:description"
+    content="Build characters once, assemble ensembles, ship bios that survive. Getting started, live demos, recipes, and the block reference. AI optional, no account, no API key.">
+  <meta property="og:url" content="https://annabellecaprine.github.io/AnansiForge/guide.html">
+  <meta property="og:image" content="https://annabellecaprine.github.io/AnansiForge/assets/placeholder-banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="AnansiForge Guide — what it can do for you">
+  <meta name="twitter:description"
+    content="Build characters once, assemble ensembles, ship bios that survive. AI optional, no account, no API key.">
+  <link rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%95%B8%EF%B8%8F%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css?v=21.9">
+</head>
+
+<body class="guide-standalone">
+  <!-- Standalone shareable Guide (Phase 3). Same renderer as the in-app
+       Guide: js/guide.js + the Bio Builder registry only. No app boot,
+       no Vault, no IndexedDB — demos are sample data, the reference is
+       generated from the registry, so this page cannot drift. -->
+  <main id="guide-root"></main>
+  <noscript>
+    <div class="guide">
+      <h2>🕸️ AnansiForge</h2>
+      <p>The Guide's live demos and block reference need JavaScript. The Forge itself is at
+        <a href="./">annabellecaprine.github.io/AnansiForge</a> — a modular studio for character
+        bots. AI Assist is optional; no account or API key is needed.</p>
+    </div>
+  </noscript>
+  <script src="js/bio_builder/bio_core.js?v=21.15"></script>
+  <script src="js/guide.js?v=1.4"></script>
+  <script>
+    window.AnansiGuide.mountGuide(document.getElementById('guide-root'), null, { standalone: true });
+  </script>
+</body>
+
+</html>

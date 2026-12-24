@@ -18,9 +18,19 @@
  * Loadable in Node for tests (module.exports); pass a Core explicitly
  * there, in the browser it reads window.BioBuilderCore.
  * No external assets, fonts, or images: demos are text-only blocks.
+ *
+ * Phase 3: the same renderer mounts in-app (index.html) and standalone
+ * (guide.html, the shareable GitHub Pages page). One source of truth —
+ * the standalone shell loads only bio_core.js + this file, no app
+ * boot, no Vault, no IndexedDB.
  */
 (() => {
   'use strict';
+
+  // Canonical shareable URL (GitHub Pages). The in-app Guide's
+  // "Share this guide" affordance copies exactly this.
+  const GUIDE_URL = 'https://annabellecaprine.github.io/AnansiForge/guide.html';
+  const APP_URL = 'https://annabellecaprine.github.io/AnansiForge/';
 
   const esc = (s) => String(s ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -600,14 +610,36 @@
     </section>`;
   }
 
-  function renderGuideHTML(explicitCore) {
+  function renderGuideHTML(explicitCore, options) {
     const Core = core(explicitCore);
+    const standalone = !!(options && options.standalone);
     const blockCount = Core.menuBlockGroups().reduce((n, g) => n + g.types.length, 0);
+    // Standalone readers arrived from a link: give them the door into
+    // the Forge. In-app readers get the share affordance instead.
+    const heroCta = standalone
+      ? `<div class="guide-cta-row">
+          <a class="btn btn-primary btn-lg" href="./">Open AnansiForge</a>
+          <button type="button" class="btn btn-ghost btn-lg" data-guide-share>Share this guide</button>
+        </div>`
+      : `<div class="guide-cta-row">
+          <button type="button" class="btn btn-ghost" data-guide-share title="Copy the public link to this guide">🔗 Share this guide</button>
+          <a class="btn btn-ghost" href="guide.html" target="_blank" rel="noopener">Open shareable page</a>
+        </div>`;
+    const footerCta = standalone
+      ? `<footer class="guide-footer">
+          <p>That is the tour. The Forge itself is one click away — no account, no API key, your library stays in your browser.</p>
+          <div class="guide-cta-row">
+            <a class="btn btn-primary btn-lg" href="./">Open AnansiForge</a>
+            <button type="button" class="btn btn-ghost btn-lg" data-guide-share>Share this guide</button>
+          </div>
+        </footer>`
+      : '';
     return `<div class="guide">
       <header class="guide-hero">
         <h2>🕸️ AnansiForge</h2>
         <p class="guide-tagline">A modular studio for character bots: build characters once, assemble ensembles, and ship bios that survive.</p>
         <p>I built this because I was tired of rebuilding the same character in every bot, and of bios that broke whenever the site changed its mind. Everything below is live — poke it.</p>
+        ${heroCta}
         <p class="guide-ai-optional"><strong>AI is optional here.</strong> The Vault, lorebooks, Bio Builder blocks, and themes all work by hand, with no model configured and no API key. The AI Assist features are there if you want them — the Forge never requires them.</p>
         <nav class="guide-nav" aria-label="Guide sections">
           <a href="#guide-hook">Before / after</a>
@@ -636,18 +668,47 @@
         <p>Generated from the block registry itself — all ${blockCount} blocks, grouped the way the <strong>Add a block</strong> menu groups them: <strong>Structure</strong> is the bio's scaffolding, <strong>Artifacts</strong> are the in-fiction objects dropped into it. When a new block ships, it appears here on its own.</p>
         ${referenceHTML(Core)}
       </section>
+      ${footerCta}
     </div>`;
   }
 
   // ─── Mounting + interactivity ─────────────────────────────────────────
 
-  function mountGuide(root, explicitCore) {
+  function mountGuide(root, explicitCore, options) {
     const Core = core(explicitCore);
-    root.innerHTML = renderGuideHTML(Core);
+    root.innerHTML = renderGuideHTML(Core, options);
     const press = (btn) => {
       btn.parentElement.querySelectorAll('.guide-flip').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
     };
     root.addEventListener('click', (e) => {
+      const shareBtn = e.target.closest('[data-guide-share]');
+      if (shareBtn) {
+        const done = () => {
+          const original = shareBtn.textContent;
+          shareBtn.textContent = 'Link copied ✓';
+          setTimeout(() => { shareBtn.textContent = original; }, 2000);
+        };
+        const fallback = () => {
+          // Clipboard API unavailable (file://, older browser): select
+          // a temporary field holding the URL so the user can copy.
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = GUIDE_URL;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand && document.execCommand('copy');
+            ta.remove();
+            if (ok) done(); else shareBtn.textContent = GUIDE_URL;
+          } catch (_) { shareBtn.textContent = GUIDE_URL; }
+        };
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(GUIDE_URL).then(done, fallback);
+        } else fallback();
+        return;
+      }
       const deviceBtn = e.target.closest('[data-guide-device]');
       if (deviceBtn) {
         press(deviceBtn);
@@ -686,6 +747,7 @@
   }
 
   const api = {
+    GUIDE_URL, APP_URL,
     renderGuideHTML, referenceHTML, mountGuide,
     demos: { afterBioDraft, ornamentDraft, deviceDraft, selectorDraft, factsDraft, galleryDraft, themeDemoDraft }
   };

@@ -5304,3 +5304,30 @@ select.mc-universe-select:focus {
 .guide-map-item h4 { margin: 0 0 4px; font-size: 1rem; }
 .guide-map-item p { margin: 0 0 8px; color: var(--text-secondary); font-size: .94rem; }
 .guide-map-where { color: var(--text-muted) !important; font-size: .84rem !important; font-weight: 600; }
+
+/* ─── Guide Phase 3: shareable standalone page (guide.html) ────────── */
+.guide-cta-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 16px 0 4px; }
+.guide-cta-row .btn { text-decoration: none; }
+.guide-footer { text-align: center; margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--border-color); }
+.guide-footer p { color: var(--text-secondary); max-width: 620px; margin: 0 auto; }
+/* Standalone shell: the app stylesheet locks html/body to the app
+   viewport (overflow hidden); the shareable page is a document. */
+body.guide-standalone {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  height: auto; overflow: auto;
+  background: radial-gradient(circle at 50% 0%, #151824 0%, #0a0b0e 720px);
+  padding: 12px 16px 8px;
+}
+body.guide-standalone .guide { padding-top: 20px; }
+@media print {
+  body.guide-standalone { background: #fff; color: #111; padding: 0; }
+  .guide { max-width: none; color: #111; }
+  .guide-nav, .guide-flip-row, .guide-cta-row, .guide-search-label { display: none !important; }
+  .guide-section > h2 { border-bottom-color: #ccc; }
+  .guide-promises article, .guide-concept, .guide-recipe, .guide-map-item, .guide-block-card {
+    background: #fff; border-color: #ccc; break-inside: avoid;
+  }
+  .guide-tagline, .guide-steps p, .guide-map-item p, .guide-block-card p, .guide-tip { color: #333; }
+  .guide a { color: #111; }
+}
