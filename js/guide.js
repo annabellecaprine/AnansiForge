@@ -1,6 +1,7 @@
 /**
  * js/guide.js
- * AnansiForge Guide — showcase + concepts, Assistant craft, and recipes for new creators.
+ * AnansiForge Guide — getting started first, then the feature map,
+ * showcase demos, concepts, Assistant craft, and recipes for new creators.
  *
  * "This is what AnansiForge can do for you."
  *
@@ -338,20 +339,140 @@
     </section>`;
   }
 
-  function firstBotHTML() {
+  // Getting Started is the spine (Bradley, Dec 24 2026): the zero-AI
+  // path from opening the Forge to a shipped bot, before any showcase.
+  function gettingStartedHTML() {
     const steps = [
-      ['Create or import a character', 'In <strong>The Vault</strong>, click <strong>New Item</strong> — or drag a SillyTavern PNG/JSON card onto the welcome screen and break it out into reusable components. <strong>Import</strong> does the same from a file.'],
-      ['Build the pieces, not just the bot', 'Character, scenario, greeting, organization, companion — each is a component you can reuse. Stage a cast in the drawer and click <strong>Assemble</strong> when you are ready to compile a bot from parts.'],
-      ['Give the ensemble a lorebook', 'Set <strong>Lorebook Keywords</strong> on components, then <strong>Export Lorebook</strong> from the assembler. The right character surfaces when their name comes up, instead of every character costing tokens all the time.'],
-      ['Build the bio from blocks', 'Open <strong>🧩 Bio Builder</strong> for your bot. <strong>Add a block</strong> — Structure is scaffolding, Artifacts are the in-fiction objects. Pick a palette, or sample one from your cover art. Drafts autosave; the bio itself changes only when you click <strong>Save to Bio</strong>.'],
-      ['Optional: brief the Assistant', 'Skip this step entirely if you like — <strong>Add a block</strong> by hand builds the same bio, and no model or API key is ever required. If you have configured your own provider or local model and want the accelerant, open <strong>Bio Assistant</strong> and say what you want — <em>“Build a bio for this bot. Surprise me.”</em> Read its plan, accept or reject, then edit by hand. It designs with placeholders for images; you plug in real URLs, and it never sees them.'],
-      ['Save the look as a theme', 'In Bio Builder\'s <strong>Bio Theme</strong> card, <strong>Save current as theme…</strong> captures the palette and signature choices. Your next bot in the set applies it and swaps the accent.'],
-      ['Ship it', '<strong>Copy for JanitorAI</strong> and paste into your bot\'s bio. Then <strong>Export Vault Backup</strong> from the sidebar, so the whole library is one file you own.']
+      ['Open the Forge — that is the whole install',
+       'AnansiForge is a web page. Nothing to install, no account to make, and no API key: <strong>AI is optional here</strong>, and this entire walkthrough uses none. Your library lives in your browser’s storage on your machine. On the left is the sidebar — <strong>The Vault</strong> and <strong>Projects</strong> tabs, <strong>Mission Control</strong>, and this <strong>📖 Guide</strong>. The main canvas starts on a welcome screen with a drop zone.'],
+      ['Meet the Vault',
+       'The Vault is your component library. A bot is not one card here; it is assembled from reusable <strong>components</strong> — Characters, Scenarios, Character Bios, Initial Messages, Organizations, Companions. Filter by <strong>Category</strong>, Lineage, or Scenario, search by name, or use <strong>Omni Search</strong> across everything. Empty Vault? That is the correct starting state.'],
+      ['Create your first character',
+       'Click <strong>New Item</strong> (or <strong>Create New Component</strong> on the welcome screen) and pick the Character category. The structured form walks you through Identity &amp; Background, Core Psychology, Voice &amp; Expression, and friends — every field optional, fill what earns its place. Prefer freeform? The <strong>Raw Markdown / W++</strong> tab is always there. Click <strong>Save to Vault</strong>. You now own a component you can reuse in every bot this character ever appears in.'],
+      ['Or import a card you already have',
+       'Drag a SillyTavern PNG card or JSON spec onto the welcome drop zone, or click <strong>Import</strong>. The Forge breaks the card out into components — character, scenario, bio, greeting — so the pieces become reusable instead of trapped in one file. Save the pieces you want to the Vault.'],
+      ['Add the other pieces (only the ones you need)',
+       'A scenario component for the situation, an Initial Message for the opening, a Character Bio for the public face, an Organization if a faction matters, a Companion if someone rides along. One character alone is a valid bot; the rest is seasoning. Mark a baseline <strong>⭐ Golden Template</strong> and branch <strong>Create Variant</strong> when you want a season or alternate take without disturbing the original.'],
+      ['Stage components into a Project',
+       'Click the <strong>＋</strong> on each component you want in this bot. They collect in the <strong>Staged Components</strong> drawer at the bottom of the sidebar. When the cast is staged, click <strong>Assemble</strong> — you are now in <strong>Assemble Project</strong>, where the bot gets its name.'],
+      ['Map fields, define relationships, watch the token budget',
+       'In <strong>Field Compilation Mapping</strong>, assign each staged component to a card field. <strong>Cast Relationships</strong> records how characters act toward each other. The sidebar’s <strong>Compilation Metrics</strong> shows the estimated compiled size in tokens against a warning threshold you set — your token budget — and the <strong>Compilation Guard</strong> flags problems before they ship. Pick a <strong>Universe</strong> here if shared world rules should merge into the scenario.'],
+      ['Export: JSON, PNG Card, or Lorebook',
+       'Three buttons, three destinations. <strong>Export JSON</strong> for a card file, <strong>Export PNG Card</strong> for a Tavern-style image card (set cover art in <strong>Card Cover Artwork</strong> first), <strong>Export Lorebook</strong> for keyword-triggered entries from your staged cast. The compiled bot also lands in the sidebar <strong>Projects</strong> tab, where you can reopen it in the assembler or playtest it any time.'],
+      ['Get it into JanitorAI',
+       'Create your bot on JanitorAI and paste or upload what you exported — personality/scenario/greeting from the compiled card, lorebook entries into its lorebook. For the bio, open <strong>🧩 Bio Builder</strong> from the assembler, <strong>Add a block</strong> by hand (Structure is scaffolding, Artifacts are the in-fiction objects), pick a palette, click <strong>Save to Bio</strong>, then <strong>Copy for JanitorAI</strong> and paste. Drafts autosave; the bio changes only on your click.'],
+      ['Optional: brief the Assistant',
+       'Skip this entirely if you like — no model or API key is ever required, and <strong>Add a block</strong> by hand builds the same bio. If you have configured your own provider or local model and want the accelerant, open <strong>Bio Assistant</strong> and say what you want — <em>“Build a bio for this bot. Surprise me.”</em> Read its plan, accept or reject, then edit by hand. It designs with placeholders for images; you plug in real URLs, and it never sees them.'],
+      ['Back up the workshop',
+       'Sidebar <strong>Export</strong> writes one JSON file with the whole library — components, projects, personas, universes, bio records, saved themes. <strong>Restore</strong> brings it back. Browser storage is local, which cuts both ways: clearing site data clears the Forge, so keep a backup somewhere that is not the same browser. Do this once now, while the library is small, so it is a habit before it is a rescue.']
     ];
-    return `<section class="guide-section" id="guide-first-bot">
-      <h2>Your first bot in 15 minutes</h2>
-      <ol class="guide-steps">${steps.map(([title, body]) =>
-        `<li><h3>${esc(title)}</h3><p>${body}</p></li>`).join('')}</ol>
+    const secondLoop = [
+      ['Give the ensemble a lorebook', 'Set <strong>Lorebook Keywords</strong> on components (or leave the name/alias defaults), stage the cast, <strong>Assemble</strong>, <strong>Export Lorebook</strong>. Characters enter context when named, not on every reply. See <a href="#guide-concept-lorebooks">Lorebooks</a> in Concepts.'],
+      ['Save the look as a theme', 'Finished a bio you like? In Bio Builder’s <strong>Bio Theme</strong> card, <strong>Save current as theme…</strong> captures palette and signature choices. The next bot in the set applies it and swaps the accent. See <a href="#guide-concept-themes">Bio Themes</a>.'],
+      ['Track the work in Mission Control', 'When one bot becomes a roster, <strong>Mission Control</strong> is the production board — stories, universes, pipeline checklists, launch scheduling, metrics. Use some or all of it, as fits your workflow; none of it is required to ship a bot. The map below shows what lives where.']
+    ];
+    const render = (list) => `<ol class="guide-steps">${list.map(([title, body]) =>
+      `<li><h3>${esc(title)}</h3><p>${body}</p></li>`).join('')}</ol>`;
+    return `<section class="guide-section" id="guide-getting-started">
+      <h2>Getting started: your first bot, no AI required</h2>
+      <p>The whole path, start to shipped, using nothing but your hands. Fifteen minutes if your character already lives in your head; longer if you are inventing as you go, which is also fine.</p>
+      ${render(steps)}
+      <h3>The second loop</h3>
+      <p>Once one bot ships, these are the three upgrades most creators reach for next — in the order they usually matter.</p>
+      ${render(secondLoop)}
+    </section>`;
+  }
+
+  // Feature map: Bradley's structure, verified against the UI. Each item
+  // one-liners what/why + where; depth lives in Concepts/Recipes via anchor.
+  function mapItem(id, title, where, body) {
+    return `<article class="guide-map-item" id="${id}">
+      <h4>${title}</h4>
+      <p class="guide-map-where">${where}</p>
+      <p>${body}</p>
+    </article>`;
+  }
+
+  function featureMapHTML() {
+    return `<section class="guide-section" id="guide-feature-map">
+      <h2>The feature map</h2>
+      <p>Everything in the Forge, in the order you will meet it. Manual-first throughout; the AI tools are separated at the end because they are optional.</p>
+
+      <h3>The Vault</h3>
+      <div class="guide-map-grid">
+        ${mapItem('guide-map-vault', 'The Vault', 'Sidebar · The Vault tab',
+          'Your reusable component library — Characters, Scenarios, Character Bios, Initial Messages, Organizations, Companions — with search, Category/Lineage/Scenario filters, ⭐ Golden Templates, and variants. Build a character once; stage them into any bot. Depth: <a href="#guide-concept-vault">The Vault</a> in Concepts.')}
+      </div>
+
+      <h3>Projects</h3>
+      <p>Staged components compile into a Project — a bot — in <strong>Assemble Project</strong>. Compiled projects live in the sidebar <strong>Projects</strong> tab, ready to reopen, playtest, or re-export.</p>
+      <div class="guide-map-grid">
+        ${mapItem('guide-map-token-budget', 'Token Budget', 'Assemble Project · Compilation Metrics + Compilation Guard',
+          'Estimated compiled size in tokens, live as you stage and map, against a warning threshold you set. The Guard flags an over-budget card (and other compile problems) before it ships, so context bloat is a decision, not a surprise.')}
+        ${mapItem('guide-map-export-card', 'Export JSON / PNG Card', 'Assemble Project · header buttons',
+          'The compiled bot as a card file: <strong>Export JSON</strong> for the spec, <strong>Export PNG Card</strong> for a Tavern-style image card with your cover art embedded.')}
+        ${mapItem('guide-map-export-lorebook', 'Export Lorebook', 'Assemble Project · header button',
+          'Keyword-triggered entries from the staged cast, so ensemble members enter context when named instead of costing tokens on every reply. Depth: <a href="#guide-concept-lorebooks">Lorebooks</a>.')}
+      </div>
+
+      <h3>Mission Control</h3>
+      <p>The production board for when one bot becomes a roster. <strong>Use some or all of it, as fits your workflow</strong> — every tab is a view over the same Vault, with pipeline checklists and readiness scores, and none of it is required to ship. It opens on <strong>📊 Overview</strong>; the tabs run:</p>
+      <div class="guide-map-grid">
+        ${mapItem('guide-map-stories', '📖 Stories', 'Mission Control · Stories tab',
+          'Story records above individual bots: linked assets, spawned releases, status and priority. A story is the idea; releases are the bots it becomes.')}
+        ${mapItem('guide-map-universes', '🌐 Universes', 'Mission Control · Universes tab',
+          'Shared world rules — setting, culture, technology, tone — that merge into the scenario on export, so a whole set of bots plays by the same physics.')}
+        ${mapItem('guide-map-characters', '👤 Characters', 'Mission Control · Characters tab',
+          'Every character component as a pipeline row: readiness, universe, role, Delphi verdict, used-in-projects count. The roster at a glance.')}
+        ${mapItem('guide-map-companions', '🔗 Companions', 'Mission Control · Companions tab',
+          'Bonded Companions in the same pipeline view. Depth: <a href="#guide-concept-companions">Companions</a> in Concepts.')}
+        ${mapItem('guide-map-scenarios', '🎭 Scenarios', 'Mission Control · Scenarios tab',
+          'Scenario components tracked like characters — what is drafted, tested, trimmed, and ready to stage.')}
+        ${mapItem('guide-map-bios', '📋 Bios', 'Mission Control · Bios tab',
+          'Character Bio components in the pipeline, with a door straight into Bio Builder for the bot each bio belongs to.')}
+        ${mapItem('guide-map-messages', '💬 Init Msgs', 'Mission Control · Init Msgs tab',
+          'Initial Message components — alternate openings as first-class, reusable pieces instead of text trapped in one card.')}
+        ${mapItem('guide-map-orgs', '🏢 Orgs', 'Mission Control · Orgs tab',
+          'Organizations and factions as components: the guild, the agency, the family — staged and lorebooked like characters.')}
+        ${mapItem('guide-map-launchpad', '🚀 Launch Pad', 'Mission Control · Launch Pad tab',
+          'Releases and a release calendar: schedule a bot, work its checklist (bio, thumbnail, tags, tests, polish), ship on purpose. <strong>🚀 Schedule Release</strong> in the assembler lands here.')}
+        ${mapItem('guide-map-metrics', '📈 Metrics', 'Mission Control · Metrics tab',
+          'How published bots are doing — messages, chats, favorites — pulled from JanitorAI for releases with a publish URL, snapshotted over time.')}
+        ${mapItem('guide-map-bio-builder', '🧩 Bio Builder', 'Mission Control · Bio Builder tab (also from Assemble Project)',
+          'The block editor for JanitorAI bios: Structure and Artifacts blocks, palettes, themes, live preview at phone/tablet/desktop widths. Manual-first; every block placed by hand. The full catalog is in the <a href="#guide-reference">block reference</a> below.')}
+      </div>
+
+      <h3>AI Tools <span class="guide-hint">— optional, bring your own model</span></h3>
+      <p>Everything above works with no model configured and no API key. These four are accelerants for creators who want them, powered by your own cloud provider key or a local model (Ollama, LM Studio, Kobold, custom endpoint).</p>
+      <div class="guide-map-grid">
+        ${mapItem('guide-map-ai-forge', 'AI Forge', 'Sidebar · AI Forge button',
+          'A collaborative design chat: anchor Vault components or a compiled Project as context, argue about the design, and save the drafted asset back to the Vault. Task recipes draft bios, greetings, nemeses, and scenarios.')}
+        ${mapItem('guide-map-voice-test', 'Character Voice Rapid Test', '🎙️ button on a character or companion',
+          'Fire quick scenario prompts at a character and read how they actually sound — dialogue voice and response style — before the bot ships. Save a good sample to the component’s notes.')}
+        ${mapItem('guide-map-delphi', 'Delphi', 'Editor · Delphi QA card; sidebar · Batch Delphi &amp; Ensemble QA',
+          'A diagnostic audit, not a roleplayer: it reads a component’s wording and flags interpretive risks — sycophancy traps, trait eclipse, unresolved polarity, voice overlap across an ensemble — as hypotheses to investigate. Flags are prompts to check the citation, never verdicts.')}
+        ${mapItem('guide-map-bio-assistant', 'Bio Assistant', 'Mission Control · Bio Assistant tab',
+          'Plans a bio in prose, builds it as a proposal you accept or reject whole, and never touches Save to Bio — that click is always yours. Craft notes: <a href="#guide-assistant">Assistant craft</a>.')}
+      </div>
+    </section>`;
+  }
+
+  function faqHTML() {
+    const faqs = [
+      ['Where is my data?',
+       'In your browser’s storage, on your machine. No account, no server copy. Sidebar <strong>Export</strong> writes the whole library to one JSON backup file; <strong>Restore</strong> brings it back. See <a href="#guide-concept-backups">Backups &amp; your data</a>.'],
+      ['What if I clear my browser?',
+       'Clearing site data clears the Forge — that is the trade of local-first. The backup file is the durability: export one and keep it somewhere that is not the same browser.'],
+      ['Do I need an account or an API key?',
+       'No. The Vault, Projects, Mission Control, Bio Builder, and themes all work with no model configured and no API key. A key (or a local model) is only for the optional AI Tools, and it is always your own.'],
+      ['How does a bot get into JanitorAI?',
+       'Export the compiled card (<strong>Export JSON</strong> / <strong>Export PNG Card</strong>) and lorebook (<strong>Export Lorebook</strong>) from Assemble Project, then paste or upload into your JanitorAI bot. The bio travels separately: <strong>Copy for JanitorAI</strong> in Bio Builder, paste into the bio field. Blocks are inline styles, so what you paste keeps rendering.'],
+      ['Is the AI going to rewrite my work?',
+       'Only where you invite it, and never silently. The Bio Assistant proposes; you accept or reject whole, with undo. Save to Bio is always your click. The AI Forge drafts into a preview; saving to the Vault is yours. Delphi only flags. Skip all of it and the Forge is a manual workshop.']
+    ];
+    return `<section class="guide-section" id="guide-faq">
+      <h2>First-timer questions</h2>
+      ${faqs.map(([q, a]) => `<article class="guide-concept"><h3>${esc(q)}</h3><p>${a}</p></article>`).join('')}
     </section>`;
   }
 
@@ -490,22 +611,26 @@
         <p class="guide-ai-optional"><strong>AI is optional here.</strong> The Vault, lorebooks, Bio Builder blocks, and themes all work by hand, with no model configured and no API key. The AI Assist features are there if you want them — the Forge never requires them.</p>
         <nav class="guide-nav" aria-label="Guide sections">
           <a href="#guide-hook">Before / after</a>
+          <a href="#guide-getting-started">Getting started</a>
+          <a href="#guide-feature-map">Feature map</a>
           <a href="#guide-promises">What it does</a>
           <a href="#guide-demos">See it</a>
-          <a href="#guide-first-bot">First bot</a>
           <a href="#guide-concepts">Concepts</a>
           <a href="#guide-assistant">Assistant craft</a>
           <a href="#guide-recipes">Recipes</a>
+          <a href="#guide-faq">Questions</a>
           <a href="#guide-reference">Block reference (${blockCount})</a>
         </nav>
       </header>
       ${hookHTML(Core)}
+      ${gettingStartedHTML()}
+      ${featureMapHTML()}
       ${promisesHTML()}
       ${demosHTML(Core)}
-      ${firstBotHTML()}
       ${conceptsHTML()}
       ${assistantHTML()}
       ${recipesHTML()}
+      ${faqHTML()}
       <section class="guide-section" id="guide-reference">
         <h2>Block reference</h2>
         <p>Generated from the block registry itself — all ${blockCount} blocks, grouped the way the <strong>Add a block</strong> menu groups them: <strong>Structure</strong> is the bio's scaffolding, <strong>Artifacts</strong> are the in-fiction objects dropped into it. When a new block ships, it appears here on its own.</p>

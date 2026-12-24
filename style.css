@@ -5299,3 +5299,8 @@ select.mc-universe-select:focus {
 .guide-concept h3, .guide-recipe h3 { margin-top: 0; }
 .guide-tip { color: var(--text-secondary); }
 .guide-brief { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px 16px; font-family: var(--font-mono); font-size: .92rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-map-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; margin: 12px 0 20px; }
+.guide-map-item { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px 16px; }
+.guide-map-item h4 { margin: 0 0 4px; font-size: 1rem; }
+.guide-map-item p { margin: 0 0 8px; color: var(--text-secondary); font-size: .94rem; }
+.guide-map-where { color: var(--text-muted) !important; font-size: .84rem !important; font-weight: 600; }

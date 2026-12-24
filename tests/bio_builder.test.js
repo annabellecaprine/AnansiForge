@@ -1165,7 +1165,7 @@ test('image placement: uniform vocabulary, none hides, legacy defaults identical
 test('guide: renders, reference generated from registry, demos live, nav wired', () => {
   const Guide = require('../js/guide.js');
   const html = Guide.renderGuideHTML(Core);
-  for (const id of ['guide-hook', 'guide-promises', 'guide-demos', 'guide-first-bot', 'guide-concepts', 'guide-assistant', 'guide-recipes', 'guide-reference']) {
+  for (const id of ['guide-hook', 'guide-getting-started', 'guide-feature-map', 'guide-promises', 'guide-demos', 'guide-concepts', 'guide-faq', 'guide-assistant', 'guide-recipes', 'guide-reference']) {
     assert.ok(html.includes('id="' + id + '"'), 'guide section ' + id);
   }
   // Reference covers every grouped registry block (an earlier test
@@ -1199,6 +1199,17 @@ test('guide: renders, reference generated from registry, demos live, nav wired',
     assert.ok(rendered.includes(theme.palette.background), 'theme demo applies ' + theme.name);
   }
   assert.ok(!/https?:\/\//.test(html), 'guide has no external references');
+  // Getting Started spine + feature map (Bradley, Dec 24 2026): order
+  // is hook -> getting started -> feature map -> promises/demos.
+  assert.ok(html.indexOf('id="guide-getting-started"') < html.indexOf('id="guide-feature-map"'), 'getting started before feature map');
+  assert.ok(html.indexOf('id="guide-feature-map"') < html.indexOf('id="guide-promises"'), 'feature map before promises');
+  assert.ok(html.indexOf('id="guide-getting-started"') < html.indexOf('id="guide-demos"'), 'getting started before demos');
+  for (const id of ['guide-map-vault','guide-map-token-budget','guide-map-export-card','guide-map-export-lorebook','guide-map-stories','guide-map-universes','guide-map-characters','guide-map-companions','guide-map-scenarios','guide-map-bios','guide-map-messages','guide-map-orgs','guide-map-launchpad','guide-map-metrics','guide-map-bio-builder','guide-map-ai-forge','guide-map-voice-test','guide-map-delphi','guide-map-bio-assistant']) {
+    assert.ok(html.includes('id="' + id + '"'), 'feature map item ' + id);
+  }
+  for (const needle of ['Getting started: your first bot, no AI required','Use some or all of it, as fits your workflow','Token Budget','Export PNG Card','Character Voice Rapid Test','First-timer questions','What if I clear my browser?']) {
+    assert.ok(html.includes(needle), 'guide getting-started copy: ' + needle);
+  }
   // Phase 2: deep concepts, Assistant craft, recipes; nav anchors resolve.
   for (const id of ['guide-concept-vault','guide-concept-lorebooks','guide-concept-companions','guide-concept-themes','guide-concept-backups','guide-recipe-quiet','guide-recipe-ensemble','guide-recipe-team','guide-recipe-convert','guide-recipe-device']) {
     assert.ok(html.includes('id="' + id + '"'), 'guide phase2 section ' + id);
