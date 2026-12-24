@@ -1,6 +1,6 @@
 /**
  * js/guide.js
- * AnansiForge Guide — Phase 1 showcase for new creators.
+ * AnansiForge Guide — showcase + concepts, Assistant craft, and recipes for new creators.
  *
  * "This is what AnansiForge can do for you."
  *
@@ -355,20 +355,127 @@
     </section>`;
   }
 
+  // Phase 2: deep concepts, Assistant craft, recipes. Written content;
+  // every UI label below is verified against index.html / the tabs.
+  function conceptArticle(id, title, what, why, how, tip) {
+    return `<article class="guide-concept" id="${id}">
+      <h3>${title}</h3>
+      <p>${what}</p>
+      <p><strong>Why it matters:</strong> ${why}</p>
+      <p><strong>How:</strong> ${how}</p>
+      <p class="guide-tip"><strong>Tip:</strong> ${tip}</p>
+    </article>`;
+  }
+
   function conceptsHTML() {
-    const concepts = [
-      ['The Vault', 'Your component library: characters, scenarios, bios, greetings, organizations, companions. Components are versioned, searchable, and reusable across bots. Golden Templates mark your baseline rules; variants branch from them.'],
-      ['Lorebooks', 'Keyword-triggered entries exported from your components, so a large cast costs context only when someone is actually mentioned. Keywords live on the component, so a character carries their triggers into every lorebook they join.'],
-      ['Companions', 'A bonded companion is a reusable presence — an AI aide, a familiar, a voice in the ear — attachable to {{User}}, to a character, or left unattached. Build once, bond anywhere.'],
-      ['Themes', 'A saved team/series identity: palette plus signature block defaults, accent as the per-character slot. Capture from a finished draft, apply across a set, export/import as JSON to share. All by hand — and if you use the Assistant, it can propose a saved theme by name.'],
-      ['AI Assist (optional)', 'The Bio Assistant and the other AI features are accelerants layered on a manual-first tool, not the price of admission. Configure your own cloud provider and API key, or point the Forge at a local model — or configure nothing at all. The Vault, lorebooks, blocks, and themes work exactly the same with zero AI.'],
-      ['Backups', 'Everything lives locally in your browser; <strong>Export Vault Backup</strong> writes it all — components, projects, bio records, themes — to one JSON file you own. Restore merges or overwrites, and offers a backup first. Your library is never hostage to a server.']
-    ];
     return `<section class="guide-section" id="guide-concepts">
-      <h2>Concepts, briefly</h2>
-      <p class="guide-hint">The short versions. This section expands as the guide grows.</p>
-      <div class="guide-concepts">${concepts.map(([title, body]) =>
-        `<article><h3>${esc(title)}</h3><p>${body}</p></article>`).join('')}</div>
+      <h2>Concepts, in depth</h2>
+      <p>The five ideas the Forge is built on. All of them work by hand, with no AI configured — the Assistant, when you use it, works <em>inside</em> these structures, not instead of them.</p>
+      <nav class="guide-nav guide-subnav" aria-label="Concept sections">
+        <a href="#guide-concept-vault">The Vault</a>
+        <a href="#guide-concept-lorebooks">Lorebooks</a>
+        <a href="#guide-concept-companions">Companions</a>
+        <a href="#guide-concept-themes">Bio Themes</a>
+        <a href="#guide-concept-backups">Backups &amp; your data</a>
+      </nav>
+      ${conceptArticle('guide-concept-vault', 'The Vault',
+        'Your component library. Characters, scenarios, character bios, initial messages, organizations, and companions are separate, reusable <strong>components</strong> — filterable by <strong>Category</strong>, lineage, and scenario, searchable from the sidebar or with <strong>Omni Search</strong>. A <strong>⭐ Golden Template</strong> marks the canonical baseline for a lineage; <strong>Create Variant</strong> branches it for a season, an alternate universe, a specific host.',
+        'A character built once can be staged into many bots. Improve the component and every future assembly gets the improvement, instead of the same person existing as twelve slightly different copies in twelve cards. <strong>Universes</strong> carry shared world rules: pick one in the assembler and it merges with the scenario on export, so the whole set plays by the same physics.',
+        '<strong>New Item</strong> creates a component; <strong>Import</strong> breaks a SillyTavern PNG/JSON card out into components you can reuse. Stage pieces with the <strong>＋</strong> button into the <strong>Staged Components</strong> drawer, click <strong>Assemble</strong>, map each component to a card field, define cast relationships, then export JSON, a PNG card, or a lorebook.',
+        'Name variants for the difference, not the date — “Mara — Winter Court” ages better than “Mara v3 final.” And keep the Golden Template clean: variants are where experiments belong.')}
+      ${conceptArticle('guide-concept-lorebooks', 'Lorebooks',
+        'Keyword-triggered entries exported from your staged components. A character, companion, or organization component becomes an entry that only enters context when one of its trigger words is mentioned.',
+        'Ensembles stop costing tokens for people who are not in the scene. A 36-character gala, a whole team, a city of factions — the cast is present when named and silent when not, instead of every biography riding along in every reply.',
+        'Set <strong>Lorebook Keywords (comma separated)</strong> on a component, or leave it blank: the default is the name, its slash-separated aliases, and its lineage. Stage the cast, click <strong>Assemble</strong>, then <strong>Export Lorebook</strong>. Keywords live on the component, so a character carries their triggers into every lorebook they join.',
+        'Tags are for organizing your Vault, never triggers — a tag like “hero” would fire the entry on any mention of the word, so the Forge deliberately never uses tags as keys. Add the names people actually say in chat: nicknames, titles, the surname alone.')}
+      ${conceptArticle('guide-concept-companions', 'Companions',
+        'A <strong>Bonded Companion</strong> is a reusable presence — an AI aide in the ear, a familiar, a bonded spirit — built once as its own component category, host-agnostic. Its form asks the questions that make it playable: overview, personality, perception, communication and voice, agency and control, manifestation, capabilities and limitations, initiative and restraint, and the bond itself.',
+        'The same companion can bond to {{User}}, to a character, or stay unattached until a story needs it — without rewriting it each time. The agency fields are the point: what it may do alone, what needs the host’s permission, and how control is handed back. For a {{User}}-bonded companion the default is firm: it does not dictate the player’s decisions, dialogue, thoughts, or feelings.',
+        'Create a component with <strong>Category: Companion</strong> and fill the fields that apply. Keep the template host-agnostic, then <strong>Create Variant</strong> to fill in the pairing-specific bond for a specific host. Stage the variant with its host in the assembler and define the relationship in <strong>Cast Relationships</strong>.',
+        'Write the restraint before the powers. “When it naturally stays quiet” is what separates a companion from a narrator who will not stop talking.')}
+      ${conceptArticle('guide-concept-themes', 'Bio Themes',
+        'A saved team or series identity for bios: palette plus signature block defaults — ornament preset, device skin, pill style, gallery layout, divider style — with the <strong>accent as the per-character slot</strong>. Built-ins (Young Justice, Avengers, SSR Dossier) are starting points; yours are the point.',
+        'A set of bots reads as a set at a glance — same chrome, same voice in the eyebrows — while each character still owns their color. Applying a theme fills generic defaults and never overwrites blocks you have edited, so it is safe on a draft already in progress.',
+        'Finish one bio in the set, then in Bio Builder’s <strong>Bio Theme</strong> card click <strong>Save current as theme…</strong> — it captures the palette and the signature choices from the blocks in the draft. On the next bot, pick the theme, set the <strong>Character accent</strong>, click <strong>Apply theme</strong>. <strong>Export</strong> downloads a theme as JSON to share; <strong>Import…</strong> brings one in. Saved themes ride in your vault backups.',
+        'Capture the theme from a finished bio, not from intentions. The modal choices in a real draft are the identity; the ones you meant to use are not.')}
+      ${conceptArticle('guide-concept-backups', 'Backups &amp; your data',
+        'Local-first. Your Vault lives in your browser’s storage on your machine — components, projects, personas, universes, bio records, and saved themes. No account, no server copy, and no AI: using the Forge needs no model and no API key, ever.',
+        'Your library is never hostage to a service staying up, changing terms, or deciding your content is unwelcome. One JSON file is the whole workshop, and it moves between machines and browsers.',
+        'The sidebar <strong>Export</strong> button (Export Vault Backup) writes the backup; <strong>Restore</strong> brings one back, merging or overwriting records — and offers you a backup of the current Vault first. Export before big imports, after big building sessions, and whenever the library starts feeling irreplaceable.',
+        'Browser storage is local, which cuts both ways: clearing site data clears the Forge. The backup file is the durability. Keep one somewhere that is not the same browser.')}
+    </section>`;
+  }
+
+  function assistantHTML() {
+    return `<section class="guide-section" id="guide-assistant">
+      <h2>Assistant craft <span class="guide-hint">— AI Assist (optional)</span></h2>
+      <p>Everything in this section is optional. The Bio Assistant is an accelerant layered on a manual-first tool: skip it and <strong>Add a block</strong> by hand builds the same bio. If you do configure your own cloud provider or local model, here is how to get work worth accepting.</p>
+
+      <h3>Brief like a collaborator, not a vending machine</h3>
+      <p>Minimal guidance works, because the Assistant reads the bot, the palette, and the toolbox rules before it plans. Start small:</p>
+      <pre class="guide-brief">Build a bio for this bot. Surprise me.</pre>
+      <p>Add direction where you actually have an opinion — tone, palette, a theme — and leave the rest open:</p>
+      <pre class="guide-brief">Young Justice theme, accent is Wally yellow. Keep it playful, not grim.</pre>
+      <pre class="guide-brief">Deep navy and gold, mansion at night. The guest list is the centerpiece.</pre>
+      <p>Palette direction is the highest-leverage sentence in a brief. So is naming what the bio is <em>for</em>: first impressions, a guest list, an inner life to excavate.</p>
+
+      <h3>Plan first, then build</h3>
+      <p>The Assistant plans in prose — which blocks, why those, what palette — before it builds anything. Argue with the plan; that is the cheap moment to change your mind. When it builds, the proposal arrives as a diff over your draft: <strong>Accept all</strong> or <strong>Reject</strong>, nothing in between, and <strong>Undo last accepted proposal</strong> if you regret it. <strong>Save to Bio</strong> is always your click, never the model’s.</p>
+
+      <h3>The toolbox is a menu, not a checklist</h3>
+      <p>Restraint is taught, not hoped for: a strong bio uses the few blocks that serve this bot and leaves the rest unused. A quiet character gets a quiet bio. If a plan reaches for a Device, a receipt, and a timeline on an intimate one-person bot, reject it and say why — that feedback is the steering.</p>
+
+      <h3>It will tell you to leave a good bio alone</h3>
+      <p>Ask it to judge an existing bio before proposing work. It is instructed to appraise honestly: if the bio is already strong, it should say so and recommend targeted improvements — or leaving it as-is — over a rebuild that would diminish it. A rebuild has to earn its place against what exists. Hand-written HTML bios are treated as reference to convert into blocks, preserving facts, voice, and credits — never copied markup.</p>
+
+      <h3>Images: placeholders and assets</h3>
+      <p>The model never sees or invents real image URLs. It designs with <code>placeholder:&lt;slug&gt;</code> slots and alt text describing what belongs there; you plug in real URLs afterward, in the same fields you would edit by hand. Images already in your draft are redacted to placeholders before anything is sent. If you approve a trusted asset manifest, it references those as <code>asset:&lt;slug&gt;</code> labels — still never the URLs themselves.</p>
+
+      <h3>Specify what you want, not what you fear</h3>
+      <p>Guardrails work best unmentioned. Instead of listing prohibitions, describe the thing itself so completely that the wrong thing has no slot to fit in: a competent ensemble, a genuine charity gala, a player who was already selected. Positive specification carries the constraints implicitly — in briefs, in scenario rules, in character writing generally. It is the single most transferable habit in this guide.</p>
+    </section>`;
+  }
+
+  function recipeArticle(id, title, goal, blocks, brief, pitfalls) {
+    return `<article class="guide-recipe" id="${id}">
+      <h3>${title}</h3>
+      <p><strong>Goal:</strong> ${goal}</p>
+      <p><strong>Blocks:</strong> ${blocks}</p>
+      <p><strong>Brief:</strong></p>
+      <pre class="guide-brief">${brief}</pre>
+      <p class="guide-tip"><strong>Pitfalls:</strong> ${pitfalls}</p>
+    </article>`;
+  }
+
+  function recipesHTML() {
+    return `<section class="guide-section" id="guide-recipes">
+      <h2>Recipes</h2>
+      <p>Worked patterns, generic examples. Build each by hand with <strong>Add a block</strong>, or paste the brief to the Assistant if you use it — the recipe is the same either way.</p>
+      ${recipeArticle('guide-recipe-quiet', 'The quiet character bot',
+        'One person, intimate tone. The bio should feel like the character, not like a product page.',
+        'Text &amp; Panel for the hook, Tag Pills for honest promises, one Ornament Divider, Stat Meters or a Letter only if they reveal something the prose cannot. Five to seven blocks is plenty.',
+        'Build a bio for this bot. Surprise me. Quiet and intimate — her voice, not a showcase.',
+        'The Device and Chat Thread write themselves for this bot and are usually wrong: they turn a slow burn into a discovery artifact and spoil the reveal. Vitals tiles flatten a character whose point is not fitting the tile. Preserve any creator’s-note section verbatim.')}
+      ${recipeArticle('guide-recipe-ensemble', 'The ensemble sandbox',
+        'A cast and a place: a gala, a mansion, a station. Readers need to browse who is here and decide who to approach.',
+        'Alert Banner as the invitation, Text &amp; Panel for the premise, Vitals for the particulars, Tag Pills for format promises, Nested Selector for the guest list grouped by faction, Foldouts for house rules presented as etiquette. Pair it with a lorebook so the cast costs context only when named.',
+        'Ensemble sandbox. The guest list is the centerpiece; group it by faction. Elegant, conversational, no crisis required.',
+        'Do not dump 36 biographies into the bio — one line per guest, in voice, spoiler-free. Guardrails read as house rules, not as a rulebook: specify the evening you want and the wrong evening has nowhere to sit.')}
+      ${recipeArticle('guide-recipe-team', 'The team set with themes',
+        'A whole roster that reads as one series, each character still themselves.',
+        'Whatever the first finished bio uses — then <strong>Save current as theme…</strong> captures palette and signature defaults. Each next bot: <strong>Apply theme</strong>, swap the <strong>Character accent</strong>, write content. Device skin, ornament, pill style, and gallery layout follow the set automatically.',
+        'Young Justice theme, accent is Wally yellow.',
+        'Capture the theme from a finished bio, not a plan. And let the accent actually vary — if every character keeps the team accent, the slot is wasted and the set reads as clones.')}
+      ${recipeArticle('guide-recipe-convert', 'Convert a freeform or class-based bio',
+        'An existing hand-written HTML bio — possibly built on the host site’s internal CSS classes, possibly already broken — rebuilt on durable blocks.',
+        'Read the old bio as content, not markup: hook becomes Text &amp; Panel, tag rows become Tag Pills, dropdowns become Foldouts or a Nested Selector, galleries stay galleries, dividers become Ornament Dividers. Keep the palette it already had; keep credits as links.',
+        'Convert this bio to blocks. Preserve its facts, voice, palette, and credits. Tell me honestly if it does not need a rebuild.',
+        'Site classes are borrowed substrate: they break on redeploy and may only render for the account owner. Inline-style blocks are the fix, but conversion is also the moment to cut — a bio that needed 700KB of markup usually needed an editor, not more markup.')}
+      ${recipeArticle('guide-recipe-device', 'The discovery-artifact bio',
+        'A character whose inner life is the point, excavated by tapping: the phone she never sent from, the team communicator, the case file.',
+        'One Device block — phone, communicator, terminal, grimoire, or case file skin — with three to six rows. Rows hold ordinary blocks: Chat Thread in Messages, Gallery in Photos, Foldouts in Diary or Chapters. Badges tease in the skin’s idiom: “Draft · You ♡”, “2 unread”, “read last”.',
+        'Her phone is the discovery artifact. Messages, diary, photos. Badges should tease, not summarize.',
+        'One device per bio, and not every bot needs one. Do not duplicate the bio’s main content inside it — the device is what readers find, not a second copy of what they were told. Free scroll in the panes; paging fights the reader.')}
     </section>`;
   }
 
@@ -387,6 +494,8 @@
           <a href="#guide-demos">See it</a>
           <a href="#guide-first-bot">First bot</a>
           <a href="#guide-concepts">Concepts</a>
+          <a href="#guide-assistant">Assistant craft</a>
+          <a href="#guide-recipes">Recipes</a>
           <a href="#guide-reference">Block reference (${blockCount})</a>
         </nav>
       </header>
@@ -395,6 +504,8 @@
       ${demosHTML(Core)}
       ${firstBotHTML()}
       ${conceptsHTML()}
+      ${assistantHTML()}
+      ${recipesHTML()}
       <section class="guide-section" id="guide-reference">
         <h2>Block reference</h2>
         <p>Generated from the block registry itself — all ${blockCount} blocks, grouped the way the <strong>Add a block</strong> menu groups them: <strong>Structure</strong> is the bio's scaffolding, <strong>Artifacts</strong> are the in-fiction objects dropped into it. When a new block ships, it appears here on its own.</p>

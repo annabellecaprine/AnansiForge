@@ -1165,7 +1165,7 @@ test('image placement: uniform vocabulary, none hides, legacy defaults identical
 test('guide: renders, reference generated from registry, demos live, nav wired', () => {
   const Guide = require('../js/guide.js');
   const html = Guide.renderGuideHTML(Core);
-  for (const id of ['guide-hook', 'guide-promises', 'guide-demos', 'guide-first-bot', 'guide-concepts', 'guide-reference']) {
+  for (const id of ['guide-hook', 'guide-promises', 'guide-demos', 'guide-first-bot', 'guide-concepts', 'guide-assistant', 'guide-recipes', 'guide-reference']) {
     assert.ok(html.includes('id="' + id + '"'), 'guide section ' + id);
   }
   // Reference covers every grouped registry block (an earlier test
@@ -1199,6 +1199,16 @@ test('guide: renders, reference generated from registry, demos live, nav wired',
     assert.ok(rendered.includes(theme.palette.background), 'theme demo applies ' + theme.name);
   }
   assert.ok(!/https?:\/\//.test(html), 'guide has no external references');
+  // Phase 2: deep concepts, Assistant craft, recipes; nav anchors resolve.
+  for (const id of ['guide-concept-vault','guide-concept-lorebooks','guide-concept-companions','guide-concept-themes','guide-concept-backups','guide-recipe-quiet','guide-recipe-ensemble','guide-recipe-team','guide-recipe-convert','guide-recipe-device']) {
+    assert.ok(html.includes('id="' + id + '"'), 'guide phase2 section ' + id);
+  }
+  for (const m of html.matchAll(/href="#(guide-[a-z-]+)"/g)) {
+    assert.ok(html.includes('id="' + m[1] + '"'), 'guide nav anchor resolves: ' + m[1]);
+  }
+  for (const needle of ['Lorebook Keywords','Export Lorebook','Bonded Companion','Save current as theme','Character accent','toolbox is a menu, not a checklist','never sees or invents real image URLs','Specify what you want, not what you fear','Accept all','Save to Bio']) {
+    assert.ok(html.includes(needle), 'guide phase2 copy: ' + needle);
+  }
   // AI-optional is a headline theme, not fine print (Bradley, Dec 24 2026).
   for (const needle of [
     'AI is optional here',
