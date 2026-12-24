@@ -1429,6 +1429,12 @@
     const def = BLOCK_TYPES[block.type];
     if (!def) return block;
     block.data = { ...def.defaults(), ...(block.data || {}) };
+    // Repair drafts polluted by the map(blockHTML) prefix bug
+    // (2026-12-22..24): top-level scalar edits autosaved under
+    // "[object Object],…<field>" keys. No legit key contains that.
+    for (const key of Object.keys(block.data)) {
+      if (key.includes('[object Object]')) delete block.data[key];
+    }
     if (block.type === 'ornament_divider') normalizeOrnamentData(block.data);
     if (block.type === 'vitals' && Array.isArray(block.data.facts)) {
       block.data.facts = block.data.facts.slice(0, VITALS_MAX).map(f => ({

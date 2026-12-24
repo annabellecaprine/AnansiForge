@@ -406,7 +406,12 @@
   // (section or phone app): field paths stay relative to the top-level
   // block's data, so edits flow through updateBlock like any field.
   // childRef addresses the child ("children.2", "apps.0.children.1").
+  // Never pass blockHTML bare to Array.map: map's (value, index, array)
+  // would land the blocks array in prefix and corrupt every field path
+  // ("[object Object]items.0.imageUrl") — edits silently never commit.
   function blockHTML(block, index, prefix = '', childRef = null) {
+    if (typeof prefix !== 'string') prefix = '';
+    if (childRef === undefined) childRef = null;
     const isChild = childRef !== null;
     const def = Core().BLOCK_TYPES[block.type];
     const actions = isChild
@@ -466,7 +471,7 @@
         ? `<div class="bb-blocks-toolbar"><span>${state.draft.blocks.length} block${state.draft.blocks.length === 1 ? '' : 's'}</span>
              <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-collapse-all>Minimize all</button>
              <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-expand-all>Expand all</button></div>` +
-          state.draft.blocks.map(blockHTML).join('')
+          state.draft.blocks.map((block, i) => blockHTML(block, i)).join('')
         : '<div class="bb-empty">No blocks yet. Add one from the menu above.</div>');
   }
 

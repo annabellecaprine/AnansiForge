@@ -912,5 +912,35 @@ test('preview controls: width presets and backgrounds wired (editor-only)', () =
   }
 });
 
+
+test('regression: top-level block field paths not corrupted by Array.map (2026-12-24)', () => {
+  // renderBlocks once did blocks.map(blockHTML); map passes
+  // (block, index, array), so blockHTML's prefix received the blocks
+  // array and every top-level field path became
+  // "[object Object],\u2026items.0.imageUrl". Edits never committed;
+  // URL fields visibly reverted to placeholder on blur.
+  const tab = fs.readFileSync(path.join(__dirname, '..', 'js', 'bio_builder', 'bio_builder_tab.js'), 'utf8');
+  assert.ok(!tab.includes('.map(blockHTML)'), 'blockHTML must not be passed bare to Array.map');
+  assert.ok(tab.includes('state.draft.blocks.map((block, i) => blockHTML(block, i))'),
+    'top-level render passes explicit (block, index)');
+  assert.ok(tab.includes("if (typeof prefix !== 'string') prefix = '';"),
+    'blockHTML guards non-string prefix');
+  // Drafts polluted by the bug get garbage keys stripped on normalize.
+  let draft = { palette: { ...Core.DEFAULT_PALETTE }, blocks: [
+    { id: 'sel', type: 'nested_selector', overrides: {}, data: {
+      eyebrow: '', heading: 'Choose', enlargeImages: false,
+      '[object Object],[object Object]heading': 'polluted',
+      items: [{ id: 'i1', name: 'The Usual', subtitle: '', imageUrl: 'placeholder:cori-tomboy-portrait',
+        imageAlt: 'Cori', imageDecorative: false, intro: '', readouts: [] }] } } ] };
+  draft = Core.applyOperation(draft, { kind: 'updateBlock', id: 'sel', patch: {
+    ...draft.blocks[0].data,
+    items: [{ ...draft.blocks[0].data.items[0],
+      imageUrl: 'https://ella.janitorai.com/media-approved/new.webp' }] } });
+  assert.strictEqual(draft.blocks[0].data.items[0].imageUrl,
+    'https://ella.janitorai.com/media-approved/new.webp', 'placeholder replaced by real URL');
+  assert.ok(!Object.keys(draft.blocks[0].data).some(k => k.includes('[object Object]')),
+    'polluted keys stripped');
+});
+
 console.log(`
 ${passed} tests passed.`);
