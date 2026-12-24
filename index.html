@@ -11,7 +11,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Fira+Code:wght@400;500&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=21.4">
+  <link rel="stylesheet" href="style.css?v=21.5">
 </head>
 
 <body>
@@ -46,6 +46,9 @@
           <path d="M7 8h2v3H7zM11 6h2v5h-2zM15 9h2v2h-2z" />
         </svg>
         Mission Control
+      </button>
+      <button id="btn-guide" class="mc-nav-btn" title="What AnansiForge can do for you">
+        📖 Guide
       </button>
 
       <!-- Search & Filters -->
@@ -209,6 +212,7 @@
             <div class="welcome-actions">
               <button id="btn-welcome-new" class="btn btn-primary btn-lg">Create New Component</button>
               <button id="btn-welcome-parlor" class="btn btn-accent btn-lg">Consult the AI Forge</button>
+              <button id="btn-welcome-guide" class="btn btn-secondary btn-lg">📖 See what AnansiForge can do</button>
             </div>
           </div>
         </div>
@@ -250,6 +254,22 @@
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- VIEW: GUIDE (Phase 1 showcase; populated by js/guide.js) -->
+      <div id="guide-view" class="view">
+        <div class="view-header">
+          <button id="btn-guide-back" class="btn btn-ghost btn-icon" title="Back to welcome">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+          <h2>Guide</h2>
+          <span class="header-subtitle">What AnansiForge can do for you</span>
+        </div>
+        <div class="view-content">
+          <div id="guide-root"></div>
         </div>
       </div>
 
@@ -1308,6 +1328,7 @@
   <script src="js/bio_builder/bio_core.js?v=21.15"></script>
   <script src="js/bio_builder/bio_builder_tab.js?v=21.12"></script>
   <script src="js/bio_builder/bio_assistant_tab.js?v=21.5"></script>
+  <script src="js/guide.js?v=1.0"></script>
 
   <script src="js/modals/interview_modal.js?v=17.5"></script>
   <script src="js/modals/universe_genre_modal.js?v=19.7"></script>
@@ -1315,7 +1336,7 @@
   <script src="js/modals/delphi_modal.js?v=19.9"></script>
   <script src="js/mission-control.js?v=20.3"></script>
   <script src="js/omni-search.js?v=17.2"></script>
-  <script src="js/app.js?v=19.11"></script>
+  <script src="js/app.js?v=19.12"></script>
   <!-- UNIVERSE MANAGER MODAL -->
   <div id="mc-universe-manager-modal" class="mc-modal-overlay hidden">
     <div class="mc-modal" style="max-width:900px; height:80vh; display:flex; flex-direction:column;">

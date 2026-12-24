@@ -5254,3 +5254,42 @@ select.mc-universe-select:focus {
 .ba-context-row .bb-hint { margin-left: auto; margin-top: 0; }
 .bb-field--placeholder input[type="url"] { border-color: var(--warning); }
 .bb-placeholder-hint { color: var(--warning); font-size: .8rem; font-weight: 700; }
+
+/* ─── AnansiForge Guide (Phase 1 showcase) ─────────────────────────── */
+.guide { max-width: 980px; margin: 0 auto; padding: 8px 4px 64px; color: var(--text-primary); line-height: 1.6; }
+.guide-hero { text-align: center; padding: 28px 16px 8px; }
+.guide-hero h2 { font-size: 2.2rem; margin: 0 0 8px; }
+.guide-tagline { font-size: 1.12rem; color: var(--text-secondary); max-width: 680px; margin: 0 auto 10px; }
+.guide-nav { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 18px 0 6px; }
+.guide-nav a { padding: 6px 14px; border: 1px solid var(--border-accent); border-radius: 999px; color: var(--text-primary); text-decoration: none; font-size: .88rem; font-weight: 600; }
+.guide-nav a:hover, .guide-nav a:focus-visible { border-color: var(--accent); background: var(--bg-surface-selected); }
+.guide-section { margin-top: 44px; }
+.guide-section > h2 { font-size: 1.55rem; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; }
+.guide-section > h3 { margin-top: 30px; }
+.guide-hint { color: var(--text-muted); font-size: .9rem; }
+.guide-before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+.guide-before { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px 18px; color: var(--text-secondary); }
+.guide-demo { margin: 12px 0 20px; }
+.guide-promises, .guide-concepts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.guide-promises article, .guide-concepts article { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 18px; }
+.guide-promises h3, .guide-concepts h3 { margin-top: 0; }
+.guide-flip-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.guide-flip[aria-pressed="true"] { border-color: var(--accent); background: var(--bg-surface-selected); color: var(--text-primary); }
+.guide-steps { padding-left: 1.4em; }
+.guide-steps li { margin-bottom: 14px; }
+.guide-steps h3 { margin: 0 0 2px; font-size: 1.02rem; }
+.guide-steps p { margin: 0; color: var(--text-secondary); }
+.guide-search-label { display: block; font-weight: 600; margin: 14px 0; }
+.guide-search-label input { display: block; width: 100%; max-width: 480px; margin-top: 6px; padding: 9px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary); font-family: var(--font-sans); }
+.guide-block-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.guide-block-card { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px 16px; }
+.guide-block-card h4 { margin: 0 0 6px; }
+.guide-block-card h4 code, .guide-fields code { color: var(--text-muted); font-size: .8em; }
+.guide-block-card p { color: var(--text-secondary); font-size: .92rem; }
+.guide-block-card summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+.guide-fields { padding-left: 1.2em; font-size: .9rem; }
+.guide-fields li { margin-bottom: 6px; }
+.guide-field-opts { color: var(--text-secondary); font-family: var(--font-mono); font-size: .82em; }
+.guide-field-purpose { color: var(--text-muted); font-size: .86rem; }
+.guide-subfields { padding-left: 1.2em; margin-top: 4px; }
+@media (max-width: 760px) { .guide-before-after { grid-template-columns: 1fr; } }

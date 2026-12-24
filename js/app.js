@@ -189,6 +189,7 @@
     // Deactivate Mission Control if open
     const btnMC = document.getElementById('btn-mission-control');
     if (btnMC) btnMC.classList.remove('active');
+    document.getElementById('btn-guide')?.classList.remove('active');
     const mcView = document.getElementById('mission-control-view');
     if (mcView) mcView.style.display = 'none';
     window.lastViewMC = false;
@@ -2547,6 +2548,7 @@
     if (btnMC) {
       btnMC.addEventListener('click', async () => {
         btnMC.classList.add('active');
+        document.getElementById('btn-guide')?.classList.remove('active');
         // Hide all normal views, show MC
         document.querySelectorAll('#main-canvas .view').forEach(v => v.classList.remove('active'));
         const mcView = document.getElementById('mission-control-view');
@@ -2563,6 +2565,27 @@
         }
       });
     }
+
+    // Guide Nav (Phase 1 showcase; mounted once, lazily)
+    let guideMounted = false;
+    const openGuide = () => {
+      document.getElementById('btn-mission-control')?.classList.remove('active');
+      document.getElementById('btn-guide')?.classList.add('active');
+      const mcView = document.getElementById('mission-control-view');
+      if (mcView) mcView.style.display = 'none';
+      window.lastViewMC = false;
+      if (!guideMounted && window.AnansiGuide) {
+        window.AnansiGuide.mountGuide(document.getElementById('guide-root'));
+        guideMounted = true;
+      }
+      showView('guide-view');
+    };
+    document.getElementById('btn-guide')?.addEventListener('click', openGuide);
+    document.getElementById('btn-welcome-guide')?.addEventListener('click', openGuide);
+    document.getElementById('btn-guide-back')?.addEventListener('click', () => {
+      document.getElementById('btn-guide')?.classList.remove('active');
+      showView('welcome-view');
+    });
 
     // Version History Drawer Handler
     const applyRestoreToEditorAndSave = async (ver) => {

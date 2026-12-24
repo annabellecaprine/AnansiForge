@@ -1162,5 +1162,51 @@ test('image placement: uniform vocabulary, none hides, legacy defaults identical
   assert.ok(asst.includes('set none instead of deleting an image field'), 'assistant quick-edit rule');
 });
 
+test('guide: renders, reference generated from registry, demos live, nav wired', () => {
+  const Guide = require('../js/guide.js');
+  const html = Guide.renderGuideHTML(Core);
+  for (const id of ['guide-hook', 'guide-promises', 'guide-demos', 'guide-first-bot', 'guide-concepts', 'guide-reference']) {
+    assert.ok(html.includes('id="' + id + '"'), 'guide section ' + id);
+  }
+  // Reference covers every grouped registry block (an earlier test
+  // registers a throwaway ungrouped block; grouped total is the truth).
+  const grouped = Core.menuBlockGroups().reduce((n, g) => n + g.types.length, 0);
+  const cards = (html.match(/class="guide-block-card"/g) || []).length;
+  assert.strictEqual(cards, grouped, 'reference card count matches grouped registry');
+  assert.ok(html.includes('data-guide-block-count="' + grouped + '"'), 'block count attribute');
+  for (const group of Core.menuBlockGroups()) {
+    assert.ok(html.includes('<h3>' + group.name + '</h3>'), 'reference group ' + group.name);
+    for (const type of group.types) {
+      assert.ok(html.includes('<code>' + type + '</code>'), 'reference lists ' + type);
+      assert.ok(html.includes(Core.BLOCK_TYPES[type].name.replace(/&/g, '&amp;')), 'reference names ' + type);
+    }
+  }
+  assert.ok(html.includes('top / left / right / bottom / none'), 'placement options generated');
+  assert.ok(Core.renderDraft(Guide.demos.afterBioDraft(Core)).includes('Mara Voss'));
+  assert.ok(Core.renderDraft(Guide.demos.ornamentDraft(Core)).length > 0);
+  for (const id of Core.DEVICE_THEME_IDS) {
+    assert.ok(Core.renderDraft(Guide.demos.deviceDraft(Core, id)).length > 0, 'device demo ' + id);
+    assert.ok(html.includes('data-guide-device="' + id + '"'), 'device flip button ' + id);
+  }
+  assert.ok(Core.renderDraft(Guide.demos.selectorDraft(Core)).includes('The Household'));
+  assert.ok(Core.renderDraft(Guide.demos.factsDraft(Core)).includes('Black Tie'));
+  const layouts = Core.BLOCK_TYPES.gallery.fields.find(f => f.key === 'layout').options;
+  for (const l of layouts) {
+    assert.ok(Core.renderDraft(Guide.demos.galleryDraft(Core, l)).length > 0, 'gallery demo ' + l);
+  }
+  for (const theme of Core.BUILTIN_BIO_THEMES) {
+    const rendered = Core.renderDraft(Guide.demos.themeDemoDraft(Core, theme));
+    assert.ok(rendered.includes(theme.palette.background), 'theme demo applies ' + theme.name);
+  }
+  assert.ok(!/https?:\/\//.test(html), 'guide has no external references');
+  const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  for (const needle of ['id="btn-guide"', 'id="btn-welcome-guide"', 'id="guide-view"', 'id="guide-root"', 'js/guide.js?v=']) {
+    assert.ok(index.includes(needle), 'index wires ' + needle);
+  }
+  const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  assert.ok(app.includes('AnansiGuide.mountGuide'), 'app mounts guide');
+  assert.ok(app.includes("showView('guide-view')"), 'app routes to guide view');
+});
+
 console.log(`
 ${passed} tests passed.`);
