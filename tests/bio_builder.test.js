@@ -87,6 +87,23 @@ test('registry contains the block menu in order', () => {
   }
 });
 
+test('block menu groups every block exactly once, in menu order', () => {
+  const groups = Core.menuBlockGroups();
+  assert.deepStrictEqual(groups.map(g => g.id), ['structure', 'artifacts']);
+  assert.deepStrictEqual(groups.map(g => g.name), ['Structure', 'Artifacts']);
+  assert.deepStrictEqual(groups[0].types,
+    ['section', 'text_panel', 'foldout', 'gallery', 'nested_selector', 'image_exhibit', 'divider', 'ornament_divider']);
+  assert.deepStrictEqual(groups[1].types,
+    ['chat_thread', 'letter', 'alert_banner', 'pull_quote', 'stat_meters', 'intake_slip', 'receipt', 'inventory', 'tracklist', 'redacted_doc']);
+  const grouped = groups.flatMap(g => g.types);
+  assert.deepStrictEqual([...grouped].sort(), [...Core.BLOCK_ORDER].sort(),
+    'every registered block in exactly one menu group');
+  // Section-child menu: same grouping, section itself excluded.
+  const childGroups = Core.menuBlockGroups(['section']);
+  assert.ok(!childGroups.flatMap(g => g.types).includes('section'));
+  assert.strictEqual(childGroups[0].types[0], 'text_panel');
+});
+
 test('golden render of a full sample bio', () => {
   const html = Core.renderDraft(sampleDraft());
   const fixture = path.join(__dirname, 'fixtures', 'sample-bio.html');

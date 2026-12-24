@@ -237,13 +237,24 @@
     </div>`;
   }
 
+  // Two-group "Add a block" menu: Structure (scaffolding) first,
+  // Artifacts (in-fiction objects) second. addAttr is data-bb-add at
+  // the top level, data-bb-child-add inside a section.
+  function groupedBlockMenuHTML(addAttr, excludeTypes = []) {
+    return Core().menuBlockGroups(excludeTypes).map(group => `
+      <div class="bb-menu-group">
+        <div class="bb-menu-group-name">${esc(group.name)}</div>
+        <div class="bb-menu">${group.types.map(type => {
+          const def = Core().BLOCK_TYPES[type];
+          return `<button class="bb-menu-item" ${addAttr}="${type}" title="${esc(def.description)}"><span class="bb-thumb">${esc(def.thumbnail)}</span>${esc(def.name)}</button>`;
+        }).join('')}</div>
+      </div>`).join('');
+  }
+
   function blockMenuHTML() {
-    return `<div class="bb-card"><div class="bb-card-title">Add a block</div><div class="bb-menu">
-      ${Core().BLOCK_ORDER.map(type => {
-        const def = Core().BLOCK_TYPES[type];
-        return `<button class="bb-menu-item" data-bb-add="${type}" title="${esc(def.description)}"><span class="bb-thumb">${esc(def.thumbnail)}</span>${esc(def.name)}</button>`;
-      }).join('')}
-    </div></div>`;
+    return `<div class="bb-card"><div class="bb-card-title">Add a block</div>
+      ${groupedBlockMenuHTML('data-bb-add')}
+    </div>`;
   }
 
   function fieldHTML(block, field, value, path) {
@@ -324,16 +335,13 @@
 
   function childrenHTML(section) {
     const kids = section.data.children || [];
-    const menu = Core().BLOCK_ORDER.filter(t => t !== 'section').map(type => {
-      const def = Core().BLOCK_TYPES[type];
-      return `<button class="bb-menu-item" data-bb-child-add="${type}" title="${esc(def.description)}"><span class="bb-thumb">${esc(def.thumbnail)}</span>${esc(def.name)}</button>`;
-    }).join('');
+    const menu = groupedBlockMenuHTML('data-bb-child-add', ['section']);
     return `<div class="bb-children">
       <div class="bb-list-head"><span>Blocks in this section (${kids.length})</span></div>
       ${kids.map((child, ci) => blockHTML(child, ci, `children.${ci}.`, ci)).join('') ||
         '<div class="bb-hint">Empty section — add blocks below.</div>'}
       <div class="bb-card-title" style="margin-top:10px">Add a block to this section</div>
-      <div class="bb-menu">${menu}</div>
+      ${menu}
     </div>`;
   }
 

@@ -5188,6 +5188,8 @@ select.mc-universe-select:focus {
 .bb-ref-wrap { margin-top: 10px; }
 .bb-ref-wrap canvas { max-width: 100%; max-height: 320px; border-radius: var(--radius-sm); cursor: crosshair; }
 .bb-menu { display: flex; gap: 8px; flex-wrap: wrap; }
+.bb-menu-group + .bb-menu-group { margin-top: 12px; }
+.bb-menu-group-name { font-size: .72rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
 .bb-menu-item { display: grid; gap: 2px; justify-items: center; padding: 10px 12px; background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-md); cursor: pointer; font: inherit; font-size: .82rem; }
 .bb-menu-item:hover { border-color: var(--accent); }
 .bb-thumb { font-size: 1.2rem; }

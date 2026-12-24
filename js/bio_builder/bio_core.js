@@ -211,6 +211,28 @@
     return def;
   }
 
+  // "Add a block" menu grouping: Structure is the bio's scaffolding,
+  // Artifacts are the in-fiction objects dropped into it. Every block
+  // declares menuGroup + menuOrder (reach-frequency within its group);
+  // the registry test fails if a block lands in neither group.
+  const BLOCK_GROUPS = [
+    { id: 'structure', name: 'Structure' },
+    { id: 'artifacts', name: 'Artifacts' }
+  ];
+
+  // Grouped menu model: [{ id, name, types }] in display order.
+  // excludeTypes hides blocks that can't go in the target container
+  // (e.g. a section inside a section); empty groups are omitted.
+  function menuBlockGroups(excludeTypes = []) {
+    const excluded = new Set(excludeTypes);
+    return BLOCK_GROUPS.map(group => ({
+      ...group,
+      types: BLOCK_ORDER
+        .filter(type => !excluded.has(type) && BLOCK_TYPES[type].menuGroup === group.id)
+        .sort((a, b) => (BLOCK_TYPES[a].menuOrder ?? 99) - (BLOCK_TYPES[b].menuOrder ?? 99))
+    })).filter(group => group.types.length);
+  }
+
   // Resolve palette tokens for a block: shared palette + block overrides.
   function resolvePalette(draftPalette, block) {
     const base = { ...DEFAULT_PALETTE, ...(draftPalette || {}) };
@@ -254,6 +276,7 @@
     type: 'text_panel',
     name: 'Text & Panel',
     thumbnail: '▭',
+    menuGroup: 'structure', menuOrder: 2,
     description: 'A styled panel with an optional eyebrow label, heading, body text, and image. The default block for premises, hooks, and section copy.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the heading, e.g. WATCHTOWER // CASE FILE.' },
@@ -283,6 +306,7 @@
     type: 'foldout',
     name: 'Foldout',
     thumbnail: '▾',
+    menuGroup: 'structure', menuOrder: 3,
     description: 'A click-to-open disclosure for cast notes, scene options, credits, and exhibits. Independent by default; foldouts sharing a named group open one at a time.',
     fields: [
       { key: 'label', type: 'text', label: 'Label', purpose: 'The always-visible summary line.' },
@@ -304,6 +328,7 @@
     type: 'gallery',
     name: 'Gallery',
     thumbnail: '▦',
+    menuGroup: 'structure', menuOrder: 4,
     description: 'Repeatable cards in a swipeable row or wrapping grid. Cards can be text-only or carry an image, label, title, and caption. Aspect choice applies to the whole gallery.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Optional gallery title.' },
@@ -351,6 +376,7 @@
     type: 'nested_selector',
     name: 'Nested Selector',
     thumbnail: '☰',
+    menuGroup: 'structure', menuOrder: 5,
     description: 'Two-level selector: exclusive outer items (forms, suits, dossiers), each with an optional image, intro, and inner readouts grouped per item. Inner state persists while switching outer items.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the heading.' },
@@ -402,6 +428,7 @@
     type: 'chat_thread',
     name: 'Chat Thread',
     thumbnail: '💬',
+    menuGroup: 'artifacts', menuOrder: 1,
     description: 'A fictional message thread: channel title, a speaker roster defined once (name, accent, optional avatar URL), and message rows that pick a speaker.',
     fields: [
       { key: 'channel', type: 'text', label: 'Channel title', purpose: 'Thread heading, e.g. #field-team.' },
@@ -454,6 +481,7 @@
     type: 'intake_slip',
     name: 'Intake Slip',
     thumbnail: '🧾',
+    menuGroup: 'artifacts', menuOrder: 6,
     description: 'A paper evidence/intake slip: heading, label/value rows, optional torn edge. Readable as a plain rectangle if the edge effect is stripped.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Slip title, e.g. EVIDENCE INTAKE.' },
@@ -486,6 +514,7 @@
     type: 'image_exhibit',
     name: 'Image Exhibit',
     thumbnail: '🖼',
+    menuGroup: 'structure', menuOrder: 6,
     description: 'A framed image with caption, optional native enlarge (popover), and a labeled link to the original as fallback.',
     fields: [
       ...imageFields('image'),
@@ -538,6 +567,7 @@
     type: 'receipt',
     name: 'Receipt',
     thumbnail: '🧮',
+    menuGroup: 'artifacts', menuOrder: 7,
     description: 'An itemized paper receipt: quantity × item × unit price lines with a computed total. Negative lines are comps/discounts. No tax or tip machinery.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Receipt title, e.g. BAR TAB.' },
@@ -574,6 +604,7 @@
     type: 'divider',
     name: 'Divider',
     thumbnail: '➖',
+    menuGroup: 'structure', menuOrder: 7,
     description: 'Breathing room between sections: a rule, an ornament, or plain space, with an optional centered label. Use between major sections so the bio does not read as one dense wall.',
     fields: [
       { key: 'label', type: 'text', label: 'Label (optional)', purpose: 'Centered section label, e.g. THE RESIDENTS.' },
@@ -598,7 +629,7 @@
   const headingHtml = (text, p) => text ? `<div style="${headingStyle(p)}">${esc(text)}</div>` : '';
 
   registerBlock({
-    type: 'stat_meters', name: 'Stat Meters', thumbnail: '📊',
+    type: 'stat_meters', name: 'Stat Meters', thumbnail: '📊', menuGroup: 'artifacts', menuOrder: 5,
     description: 'Labeled stat bars with numeric readouts — Marvel Power Grid energy. Use for powers, threat levels, condition, reputation.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
@@ -641,7 +672,7 @@
   });
 
   registerBlock({
-    type: 'alert_banner', name: 'Alert Banner', thumbnail: '⚠️',
+    type: 'alert_banner', name: 'Alert Banner', thumbnail: '⚠️', menuGroup: 'artifacts', menuOrder: 3,
     description: 'Thin loud strip for warnings, transmissions, clearance notices. One line, impossible to miss.',
     fields: [
       { key: 'tone', type: 'choice', label: 'Tone', purpose: 'Severity styling.', options: ['warning', 'transmission', 'classified', 'notice'] },
@@ -661,7 +692,7 @@
   });
 
   registerBlock({
-    type: 'letter', name: 'Letter / Telegram', thumbnail: '✉️',
+    type: 'letter', name: 'Letter / Telegram', thumbnail: '✉️', menuGroup: 'artifacts', menuOrder: 2,
     description: 'In-world correspondence on paper: a letter with salutation and signature, or a telegram in monospace caps.',
     fields: [
       { key: 'style', type: 'choice', label: 'Style', purpose: 'Letter or telegram.', options: ['letter', 'telegram'] },
@@ -685,7 +716,7 @@
   });
 
   registerBlock({
-    type: 'pull_quote', name: 'Pull Quote', thumbnail: '❝',
+    type: 'pull_quote', name: 'Pull Quote', thumbnail: '❝', menuGroup: 'artifacts', menuOrder: 4,
     description: 'One oversized line of voice with attribution. A character-defining quote, a motto, a threat.',
     fields: [
       { key: 'quote', type: 'markdown', label: 'Quote', purpose: 'The line itself.' },
@@ -700,7 +731,7 @@
   });
 
   registerBlock({
-    type: 'tracklist', name: 'Tracklist', thumbnail: '🎵',
+    type: 'tracklist', name: 'Tracklist', thumbnail: '🎵', menuGroup: 'artifacts', menuOrder: 9,
     description: 'Spotify-esque album/track listing: cover slot, numbered rows, durations, one track playing. Bands, mood playlists, setlists.',
     fields: [
       { key: 'title', type: 'text', label: 'Album / playlist title', purpose: 'Header title.' },
@@ -734,7 +765,7 @@
   });
 
   registerBlock({
-    type: 'redacted_doc', name: 'Redacted Document', thumbnail: '⬛',
+    type: 'redacted_doc', name: 'Redacted Document', thumbnail: '⬛', menuGroup: 'artifacts', menuOrder: 10,
     description: 'Intelligence-file prose with black-bar redactions. Wrap redacted spans in [[double brackets]]; selecting the text reveals it, like a real redaction failure.',
     fields: [
       { key: 'heading', type: 'text', label: 'Heading', purpose: 'Document title.' },
@@ -756,7 +787,7 @@
   });
 
   registerBlock({
-    type: 'inventory', name: 'Inventory', thumbnail: '🎒',
+    type: 'inventory', name: 'Inventory', thumbnail: '🎒', menuGroup: 'artifacts', menuOrder: 8,
     description: 'Item rows with tag chips — gear, loadout, possessions, evidence locker.',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow', purpose: 'Small label above heading.' },
@@ -866,7 +897,7 @@
   }
 
   registerBlock({
-    type: 'ornament_divider', name: 'Ornament Divider', thumbnail: '⚜',
+    type: 'ornament_divider', name: 'Ornament Divider', thumbnail: '⚜', menuGroup: 'structure', menuOrder: 8,
     description: 'Decorative symmetric divider: mirrored ornament glyphs flanking one large center glyph, optionally in a gradient plaque frame. Verified rendering on JanitorAI desktop and mobile. Grammar: center is exactly ONE iconic glyph (⚜ ☠ 🧭 ✶ ❦) — the focal point; motif is 5–9 glyphs for the LEFT side only, never supply both sides (the right side auto-mirrors, paired flourishes like ༺/⟨/☙ swap correctly). Alternate small texture glyphs (✧ ✦ ·) with larger accents for rhythm, e.g. "❄ ༺ ✧ 🎄 ✦ 🔔 ✦". At most two emoji per side — emoji render full-color and fight the palette. Match the motif to the bot\'s world (anchors nautical, bats gothic, satellites sci-fi): a divider is tiny set dressing. Frame for major section breaks, frameless (frame:false) for breathing room within a section; do not frame every divider. Colors come from the bio palette automatically. Presets (set preset to the id and center/motif/frame fill in): christmas, gothic, minimal (frameless), nautical, sci-fi, floral, celestial, royal, western. Prefer a preset when one fits; use preset:"custom" with explicit center/motif/frame when the theme is uncovered or tweaking a preset. Overlong motifs are capped at 9 glyphs and center truncated to one, so layout cannot break.',
     fields: [
       { key: 'preset', type: 'choice', label: 'Preset', purpose: 'One-click complete set; fills center, motif, and frame. Choose custom to build your own with the picker or by pasting glyphs.', options: ['custom', ...ORNAMENT_PRESETS.map(p => p.id)] },
@@ -891,7 +922,7 @@
   });
 
   registerBlock({
-    type: 'section', name: 'Section', thumbnail: '🗂',
+    type: 'section', name: 'Section', thumbnail: '🗂', menuGroup: 'structure', menuOrder: 1,
     description: 'A collapsible container holding other blocks inside one expandable section — intelligence folders, ensemble rosters, equipment catalogues, lore collections. Children are ordinary blocks (no section inside a section).',
     fields: [
       { key: 'eyebrow', type: 'text', label: 'Eyebrow label', purpose: 'Small label above the section heading.' },
@@ -1571,6 +1602,8 @@
     PALETTE_TOKENS,
     BLOCK_TYPES,
     BLOCK_ORDER,
+    BLOCK_GROUPS,
+    menuBlockGroups,
     registerBlock,
     generateId,
     esc,
