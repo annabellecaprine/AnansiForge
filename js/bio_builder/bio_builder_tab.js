@@ -257,16 +257,31 @@
     </div>`;
   }
 
+  // Device block: header/row labels follow the theme (Clock time ->
+  // Mission clock, Apps -> Channels...). Core owns the label sets.
+  function deviceLabels(block) {
+    const themes = Core().DEVICE_THEMES || {};
+    const theme = themes[block && block.data && block.data.theme] || themes.phone || {};
+    return theme.editorLabels || {};
+  }
+
   function fieldHTML(block, field, value, path) {
     const idAttr = `data-bb-field="${esc(path)}"`;
-    const label = `<span class="bb-field-label">${esc(field.label)}</span>`;
+    let fieldLabel = field.label;
+    if (block && block.type === 'phone' && ['time', 'place', 'owner'].includes(field.key)) {
+      fieldLabel = deviceLabels(block)[field.key] || fieldLabel;
+    }
+    const label = `<span class="bb-field-label">${esc(fieldLabel)}</span>`;
     switch (field.type) {
       case 'markdown':
         return `<label class="bb-field">${label}<textarea ${idAttr} rows="4" placeholder="Markdown-lite: **bold**, *italic*, [label](https://…)">${esc(value || '')}</textarea></label>`;
       case 'toggle':
         return `<label class="bb-field bb-field--toggle"><input type="checkbox" ${idAttr} ${value ? 'checked' : ''}> ${esc(field.label)}</label>`;
-      case 'choice':
-        return `<label class="bb-field">${label}<select ${idAttr}>${field.options.map(o => `<option value="${o}" ${o === value ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
+      case 'choice': {
+        const optionLabel = (o) => (block && block.type === 'phone' && field.key === 'theme' &&
+          Core().DEVICE_THEMES && Core().DEVICE_THEMES[o]) ? Core().DEVICE_THEMES[o].label : o;
+        return `<label class="bb-field">${label}<select ${idAttr}>${field.options.map(o => `<option value="${o}" ${o === value ? 'selected' : ''}>${esc(optionLabel(o))}</option>`).join('')}</select></label>`;
+      }
       case 'color':
         return `<label class="bb-field bb-field--color">${label}<input type="color" ${idAttr} value="${esc(Core().normalizeColor(value, '#000000'))}"> <code>${esc(Core().normalizeColor(value, '#000000'))}</code></label>`;
       case 'number':
@@ -308,7 +323,7 @@
       return `<div class="bb-item" data-bb-item="${esc(itemPath)}">
         <div class="bb-item-head">
           ${collapseBtn(itemKey)}
-          <span>${esc(field.label.replace(/s$/, ''))} ${i + 1}</span>
+          <span>${esc(field.label.replace(/ies$/, 'y').replace(/s$/, ''))} ${i + 1}</span>
           <span class="bb-item-actions">
             <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-item-move="${esc(itemPath)}:-1" title="Move up">↑</button>
             <button class="mc-btn mc-btn-ghost mc-btn-sm" data-bb-item-move="${esc(itemPath)}:1" title="Move down">↓</button>
@@ -416,7 +431,11 @@
         const exclude = block.type === 'section' ? ['section'] : ['phone'];
         return containerChildrenHTML(block.data[field.key] || [], prefix + field.key, exclude, field.label);
       }
-      if (field.type === 'list') return listHTML(block, field, block.data[field.key] || [], prefix + field.key);
+      if (field.type === 'list') {
+        const listField = (block.type === 'phone' && field.key === 'apps')
+          ? { ...field, label: deviceLabels(block).rows || field.label } : field;
+        return listHTML(block, listField, block.data[field.key] || [], prefix + field.key);
+      }
       return fieldHTML(block, field, block.data[field.key], prefix + field.key);
     }).join('');
     const extra = block.type === 'receipt'
@@ -992,10 +1011,19 @@
         const data = Core().clone(block.data);
         const list = getPath(data, path) || [];
         if (/(^|\.)apps$/.test(path) && list.length >= (Core().PHONE_MAX_APPS || 8)) {
-          toast(`A phone holds at most ${Core().PHONE_MAX_APPS || 8} apps.`, 'error');
+          toast(`A device holds at most ${Core().PHONE_MAX_APPS || 8} rows.`, 'error');
           return;
         }
-        list.push(Core().newItem(field));
+        if (/(^|\.)apps$/.test(path) && Core().phoneAppDefaults) {
+          // Seed new rows from the device theme (Ops/Intel/...,
+          // /logs..., Chapters...) based on position.
+          const parentPath = path.replace(/\.?apps$/, '');
+          const parent = parentPath ? (getPath(data, parentPath) || {}) : data;
+          const deviceData = parent.data || parent;
+          list.push({ id: Core().generateId(), ...Core().phoneAppDefaults(list.length, deviceData.theme) });
+        } else {
+          list.push(Core().newItem(field));
+        }
         setPath(data, path, list);
         applyOp({ kind: 'updateBlock', id: blockId, patch: data });
         return;

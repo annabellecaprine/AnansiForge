@@ -666,7 +666,7 @@ test('phone artifact: chrome, exclusive apps, scroll pane, nesting, caps', () =>
   assert.throws(() => Core.applyOperation(draft, { kind: 'updateBlock', id: phone.id,
     patch: { apps: [{ icon: '📱', name: 'Meta', badge: '', color: '#333333',
       children: [{ type: 'phone', data: { apps: [] } }] }] } }),
-    /cannot contain another phone/);
+    /cannot contain another device/);
   assert.throws(() => Core.applyOperation(draft, { kind: 'updateBlock', id: phone.id,
     patch: { apps: [{ icon: '✉', name: 'Messages', badge: '', color: '#338C72',
       children: [{ type: 'text_panel', data: { imageUrl: 'javascript:alert(1)' } }] }] } }),
@@ -692,12 +692,92 @@ test('phone artifact: chrome, exclusive apps, scroll pane, nesting, caps', () =>
           messages: [{ id: 'mm1', speakerId: 's1', text: 'awake?' }] } } ] }] } }
   ]);
   assert.notStrictEqual(proposed.blocks[0].data.apps[0].children[0].id, 'model-child');
-  assert.ok(diff.added.some(n => n.includes('Phone')) && diff.added.some(n => n.includes('Chat Thread')));
+  assert.ok(diff.added.some(n => n.includes('Device')) && diff.added.some(n => n.includes('Chat Thread')));
   assert.ok(Core.renderDraft(proposed).includes('awake?'));
   // Assistant rules present in registry description.
   const desc = Core.BLOCK_TYPES.phone.description;
-  for (const phrase of ['discovery artifact', '3–6 apps', 'teasing badge', 'One phone per bio', 'never a phone inside a phone']) {
+  for (const phrase of ['discovery artifact', '3–6 rows', 'teasing badge', 'One device per bio', 'never a device inside a device']) {
     assert.ok(desc.includes(phrase), 'description carries rule: ' + phrase);
+  }
+});
+
+test('device themes: skins, compatibility, non-clobbering switch', () => {
+  assert.strictEqual(Core.BLOCK_TYPES.phone.name, 'Device', 'display name is Device, type id stays phone');
+  assert.deepStrictEqual(Core.DEVICE_THEME_IDS, ['phone', 'communicator', 'terminal', 'grimoire', 'case_file']);
+
+  // Compatibility: legacy phone data (no theme field) renders as the
+  // original phone — golden substrings from the pre-theme render.
+  const legacy = { id: 'golden1', type: 'phone', overrides: {}, data: {
+    time: '11:45', place: 'Friday · Tokyo', owner: 'Reina’s phone',
+    photoUrl: '', photoAlt: '', photoDecorative: false,
+    apps: [
+      { id: 'a1', icon: '✉', name: 'Messages', badge: 'Draft', color: '#338C72',
+        children: [{ id: 'c1', type: 'text_panel', data: { body: 'hi' }, overrides: {} }] },
+      { id: 'a2', icon: '✎', name: 'Diary', badge: '', color: '#B07A3C', children: [] } ] } };
+  const legacyHtml = Core.BLOCK_TYPES.phone.render(Core.clone(legacy), Core.DEFAULT_PALETTE);
+  for (const frag of ['max-width:360px', 'border-radius:32px', 'font:38px Georgia,serif',
+    'Tap the app title to return home', '▂▄▆ ▰', 'Nothing here yet.']) {
+    assert.ok(legacyHtml.includes(frag), 'legacy phone render keeps: ' + frag);
+  }
+  const legacyDraft = Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'phone', data: Core.clone(legacy.data) });
+  assert.strictEqual(legacyDraft.blocks[0].data.theme, 'phone', 'legacy data defaults to phone theme');
+  assert.strictEqual(legacyDraft.blocks[0].data.owner, 'Reina’s phone', 'legacy header untouched');
+
+  // Each theme: fresh block via theme field fills header + seed rows,
+  // renders its chrome/footer, exclusive group + free scroll intact.
+  const expectations = {
+    communicator: ['T-04:12', 'Ops', 'Medbay', '2 unread', 'Tap a channel title to return to standby', 'LINK ▂▄▆'],
+    terminal: ['&gt; READY', '/logs', '/system', 'HOST // ARCHIVE-07', 'Select a directory to return to root', 'monospace'],
+    grimoire: ['Grimoire', 'Chapters', 'Warnings', 'read last', 'Close a chapter to return to the index', 'double #8A6D2F'],
+    case_file: ['CASE FILE', 'Suspects', 'Evidence', '14 items', 'Tap a tab to return to the cover sheet', 'FILE COPY']
+  };
+  for (const [theme, frags] of Object.entries(expectations)) {
+    const d = Core.applyOperation(Core.emptyDraft(),
+      { kind: 'addBlock', type: 'phone', data: { theme } });
+    const block = d.blocks[0];
+    assert.strictEqual(block.data.theme, theme);
+    assert.strictEqual(block.data.apps.length, 3, theme + ' seeds 3 rows');
+    const html = Core.renderDraft(d);
+    for (const frag of frags) assert.ok(html.includes(frag), theme + ' renders: ' + frag);
+    const groups = [...html.matchAll(/<details name="(bb-phone-[^"]+)"/g)].map(m => m[1]);
+    assert.strictEqual(groups.length, 3, theme + ' one details per row');
+    assert.ok(groups.every(g => g === groups[0]), theme + ' exclusive group shared');
+    assert.ok(html.includes('overflow-y:auto') && !html.includes('scroll-snap'),
+      theme + ' free-scroll pane, no snap');
+  }
+
+  // Theme switch does not clobber user content: edited header + apps
+  // with children survive; untouched defaults re-fill.
+  let d = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type: 'phone', data: {
+    time: '23:59', owner: 'Her phone',
+    apps: [{ icon: '✉', name: 'Messages', badge: 'Draft', color: '#338C72',
+      children: [{ type: 'text_panel', data: { body: 'keep me' } }] }] } });
+  const id = d.blocks[0].id;
+  d = Core.applyOperation(d, { kind: 'updateBlock', id, patch: { theme: 'terminal' } });
+  assert.strictEqual(d.blocks[0].data.time, '23:59', 'edited clock survives theme switch');
+  assert.strictEqual(d.blocks[0].data.owner, 'Her phone', 'edited owner survives');
+  assert.strictEqual(d.blocks[0].data.place, 'HOST // ARCHIVE-07', 'empty place fills from theme');
+  assert.strictEqual(d.blocks[0].data.apps.length, 1, 'user rows not re-seeded');
+  assert.ok(Core.renderDraft(d).includes('keep me'), 'row children survive switch');
+  assert.ok(Core.renderDraft(d).includes('Select a directory'), 'chrome re-skinned');
+
+  // Untouched defaults DO re-seed on switch (fresh phone -> grimoire).
+  let fresh = Core.applyOperation(Core.emptyDraft(), { kind: 'addBlock', type: 'phone' });
+  fresh = Core.applyOperation(fresh,
+    { kind: 'updateBlock', id: fresh.blocks[0].id, patch: { theme: 'grimoire' } });
+  assert.deepStrictEqual(fresh.blocks[0].data.apps.map(a => a.name),
+    ['Chapters', 'Warnings', 'Marginalia'], 'untouched seed rows re-seed per theme');
+  assert.strictEqual(fresh.blocks[0].data.time, 'Grimoire');
+
+  // Invalid theme falls back to phone; Assistant rules cover themes.
+  const bad = Core.applyOperation(Core.emptyDraft(),
+    { kind: 'addBlock', type: 'phone', data: { theme: 'hologram' } });
+  assert.strictEqual(bad.blocks[0].data.theme, 'phone');
+  const desc = Core.BLOCK_TYPES.phone.description;
+  for (const phrase of ['communicator (team ops', 'terminal (system/logs', 'grimoire (magic/knowledge',
+    'case_file (investigation', 'Choose the device the character would actually carry']) {
+    assert.ok(desc.includes(phrase), 'description carries theme rule: ' + phrase);
   }
 });
 

@@ -948,36 +948,139 @@
   });
 
 
-  // ─── Phone artifact ───────────────────────────────────────────────────
-  // A device-frame container: chrome (status bar, clock widget) plus
-  // apps, each an exclusive-accordion row holding ordinary blocks in a
-  // fixed-height internal scroll pane. Verified on JanitorAI via a
-  // hand-built prototype (Dec 24, 2026): exclusive details groups,
-  // internal scroll, and nesting all hold. Free scroll only — mandatory
+  // ─── Device artifact (phone / communicator / terminal / grimoire /
+  // case file) ─────────────────────────────────────────────────────────
+  // One block, themed skins: device chrome plus exclusive-accordion
+  // rows (apps / channels / directories / chapters / tabs), each
+  // holding ordinary blocks in a fixed-height internal scroll pane.
+  // Internal type id stays 'phone' so existing bios/drafts keep
+  // working; old data with no theme field is the phone theme and
+  // renders exactly as before. Verified on JanitorAI via a hand-built
+  // prototype (Dec 24, 2026): exclusive details groups, internal
+  // scroll, and nesting all hold. Free scroll only — mandatory
   // scroll-snap fought the reader with continuous content, so no snap.
   const PHONE_MAX_APPS = 8;
   const PHONE_ICON_COLORS = ['#338C72', '#B07A3C', '#7A5AA8', '#C0506B', '#4A7AB5', '#5A8A4A', '#B55A8A', '#7A7A8A'];
 
-  function phoneAppDefaults(i) {
-    const seeds = [
-      { icon: '✉', name: 'Messages', badge: '' },
-      { icon: '✎', name: 'Diary', badge: '' },
-      { icon: '❀', name: 'Photos', badge: '' }
-    ];
+  // Theme skins. `defaults` fill the header fields and `apps` seed the
+  // rows when a theme is first applied — only over empty fields or
+  // untouched previous-theme defaults, never over user content.
+  // Chrome colors: phone/communicator derive from the bio palette;
+  // terminal/grimoire/case_file use fixed in-fiction surfaces
+  // (phosphor, parchment, manila) because the fiction IS the color —
+  // palette accent still rings the frame where noted.
+  const DEVICE_THEMES = {
+    phone: {
+      label: 'Phone',
+      editorLabels: { time: 'Clock time', place: 'Place / date line', owner: 'Owner label', rows: 'Apps', row: 'App' },
+      defaults: { time: '11:45', place: '', owner: '' },
+      apps: [
+        { icon: '✉', name: 'Messages', badge: '' },
+        { icon: '✎', name: 'Diary', badge: '' },
+        { icon: '❀', name: 'Photos', badge: '' }
+      ],
+      statusRight: '▂▄▆ ▰', notch: true, homeBar: true,
+      footer: 'Tap the app title to return home',
+      emptyApps: 'No apps yet.', emptyPane: 'Nothing here yet.'
+    },
+    communicator: {
+      label: 'Team Communicator',
+      editorLabels: { time: 'Mission clock', place: 'Channel / status line', owner: 'Unit label', rows: 'Channels', row: 'Channel' },
+      defaults: { time: 'T-04:12', place: 'All channels · Link secure', owner: 'Unit comms' },
+      apps: [
+        { icon: '◉', name: 'Ops', badge: '2 unread', color: '#2E7D9B' },
+        { icon: '◎', name: 'Intel', badge: 'new feed', color: '#5A6E3C' },
+        { icon: '✚', name: 'Medbay', badge: 'standby', color: '#A33B4A' }
+      ],
+      statusRight: 'LINK ▂▄▆', notch: false, homeBar: false,
+      footer: 'Tap a channel title to return to standby',
+      emptyApps: 'No channels yet.', emptyPane: 'Channel quiet.'
+    },
+    terminal: {
+      label: 'Terminal',
+      editorLabels: { time: 'Prompt / headline', place: 'Host line', owner: 'User / path label', rows: 'Directories', row: 'Directory' },
+      defaults: { time: '> READY', place: 'HOST // ARCHIVE-07', owner: 'guest@archive:~' },
+      apps: [
+        { icon: '▤', name: '/logs', badge: '12 files', color: '#1E4630' },
+        { icon: '✉', name: '/mail', badge: '3 unread', color: '#1E4630' },
+        { icon: '⚙', name: '/system', badge: 'nominal', color: '#1E4630' }
+      ],
+      statusRight: 'TTY1 ▰', notch: false, homeBar: false,
+      footer: 'Select a directory to return to root',
+      emptyApps: 'No directories.', emptyPane: '(empty)'
+    },
+    grimoire: {
+      label: 'Grimoire',
+      editorLabels: { time: 'Title', place: 'Binding / provenance line', owner: 'Owner inscription', rows: 'Chapters', row: 'Chapter' },
+      defaults: { time: 'Grimoire', place: 'Bound in ash & oak', owner: 'Property of —' },
+      apps: [
+        { icon: '❦', name: 'Chapters', badge: 'p. 1', color: '#8A6D2F' },
+        { icon: '⚠', name: 'Warnings', badge: 'read last', color: '#7A2E2E' },
+        { icon: '✎', name: 'Marginalia', badge: 'in her hand', color: '#5A4A7A' }
+      ],
+      statusRight: '☾', notch: false, homeBar: false,
+      footer: 'Close a chapter to return to the index',
+      emptyApps: 'No chapters yet.', emptyPane: 'This page is blank.'
+    },
+    case_file: {
+      label: 'Case File',
+      editorLabels: { time: 'Case headline', place: 'Classification line', owner: 'Subject label', rows: 'Tabs', row: 'Tab' },
+      defaults: { time: 'CASE FILE', place: 'Classification · Internal', owner: 'Subject: —' },
+      apps: [
+        { icon: '◉', name: 'Suspects', badge: '3 persons', color: '#6E5A3C' },
+        { icon: '▣', name: 'Evidence', badge: '14 items', color: '#4A5A6E' },
+        { icon: '◷', name: 'Timeline', badge: '2019–2026', color: '#7A3C3C' }
+      ],
+      statusRight: 'FILE COPY', notch: false, homeBar: false,
+      footer: 'Tap a tab to return to the cover sheet',
+      emptyApps: 'No tabs yet.', emptyPane: 'Nothing filed here yet.'
+    }
+  };
+  const DEVICE_THEME_IDS = Object.keys(DEVICE_THEMES);
+  const deviceTheme = (id) => DEVICE_THEMES[id] || DEVICE_THEMES.phone;
+
+  function phoneAppDefaults(i, themeId) {
+    const seeds = deviceTheme(themeId).apps;
     const seed = seeds[i] || { icon: '▣', name: 'App', badge: '' };
-    return { ...seed, color: PHONE_ICON_COLORS[i % PHONE_ICON_COLORS.length], children: [] };
+    return { ...seed, color: seed.color || PHONE_ICON_COLORS[i % PHONE_ICON_COLORS.length], children: [] };
   }
 
-  // Normalize phone data in place: apps capped, one-glyph icons,
+  // True when the app rows are still exactly a theme's untouched seeds
+  // (same icon/name/badge/color, no children) — safe to re-seed on a
+  // theme switch. Any user edit makes this false.
+  function appsAreThemeSeeds(apps, themeId) {
+    const seeds = deviceTheme(themeId).apps;
+    if (!Array.isArray(apps) || apps.length !== seeds.length) return false;
+    return apps.every((app, i) => app && app.icon === seeds[i].icon &&
+      app.name === seeds[i].name && (app.badge || '') === (seeds[i].badge || '') &&
+      normalizeColor(app.color, '') === normalizeColor(seeds[i].color || PHONE_ICON_COLORS[i % PHONE_ICON_COLORS.length], '') &&
+      !(Array.isArray(app.children) && app.children.length));
+  }
+
+  // Normalize device data in place: theme resolved and applied (header
+  // defaults + seed rows only over empty/untouched values, following
+  // the ornament presetApplied pattern), apps capped, one-glyph icons,
   // sane name/badge lengths, valid icon colors, app children
   // normalized recursively (ids assigned, nested blocks valid).
   function normalizePhoneData(data) {
-    data.time = String(data.time || '11:45').slice(0, 12);
+    data.theme = DEVICE_THEMES[data.theme] ? data.theme : 'phone';
+    if (data.themeApplied !== data.theme) {
+      const prevId = DEVICE_THEMES[data.themeApplied] ? data.themeApplied : 'phone';
+      const prev = DEVICE_THEMES[prevId], next = DEVICE_THEMES[data.theme];
+      for (const key of ['time', 'place', 'owner']) {
+        if (!data[key] || data[key] === prev.defaults[key]) data[key] = next.defaults[key];
+      }
+      if (!Array.isArray(data.apps) || !data.apps.length || appsAreThemeSeeds(data.apps, prevId)) {
+        data.apps = next.apps.map((seed, i) => ({ id: generateId(), ...phoneAppDefaults(i, data.theme) }));
+      }
+      data.themeApplied = data.theme;
+    }
+    data.time = String(data.time || '11:45').slice(0, 24);
     data.place = String(data.place || '').slice(0, 60);
     data.owner = String(data.owner || '').slice(0, 60);
     const apps = Array.isArray(data.apps) ? data.apps : [];
     data.apps = apps.slice(0, PHONE_MAX_APPS).map((app, i) => {
-      const a = { ...phoneAppDefaults(i), ...(app || {}) };
+      const a = { ...phoneAppDefaults(i, data.theme), ...(app || {}) };
       a.id = a.id || generateId();
       a.icon = parseGlyphs(a.icon)[0] || '▣';
       a.name = String(a.name || 'App').slice(0, 40);
@@ -991,25 +1094,94 @@
     return data;
   }
 
+  // Per-theme chrome. Phone values reproduce the original phone render
+  // byte-for-byte; other themes re-skin frame/fonts/surfaces.
+  function deviceChrome(themeId, p) {
+    switch (themeId) {
+      case 'communicator': return {
+        maxWidth: '380px', radius: '18px', frameBorder: `3px solid ${p.accent}88`,
+        frameBg: `linear-gradient(${p.panel},${p.background})`, ring: p.accent,
+        font: 'Arial,sans-serif', text: p.text, accent: p.accent,
+        headerBg: `linear-gradient(150deg,${p.panel},${p.background})`, headerBorder: `${p.accent}66`, headerRadius: '10px',
+        titleFont: '700 30px Arial,sans-serif', placeFont: 'bold 10px/1.45 Arial,sans-serif',
+        ownerFont: '700 13px Arial,sans-serif', ownerColor: p.accent,
+        rowBg: p.panel, rowBorder: `${p.accent}33`, iconRadius: '6px', iconFont: '18px/34px Arial,sans-serif',
+        nameFont: 'bold 14px Arial,sans-serif', nameTransform: 'uppercase', badgeFont: '11px Arial,sans-serif',
+        paneBg: p.background, statusFont: 'bold 11px Arial,sans-serif', footerFont: '11px Arial,sans-serif',
+        photoRadius: '8px'
+      };
+      case 'terminal': return {
+        maxWidth: '420px', radius: '6px', frameBorder: '2px solid #1E4630',
+        frameBg: '#060A08', ring: '#2E7D4F',
+        font: 'ui-monospace,Menlo,Consolas,monospace', text: '#8FE3A8', accent: '#57E389',
+        headerBg: 'repeating-linear-gradient(0deg,#0B120E 0 3px,#0E1711 3px 4px)', headerBorder: '#1E4630', headerRadius: '4px',
+        titleFont: '700 26px ui-monospace,Menlo,Consolas,monospace', placeFont: '700 10px/1.45 ui-monospace,Menlo,Consolas,monospace',
+        ownerFont: '13px ui-monospace,Menlo,Consolas,monospace', ownerColor: '#57E389',
+        rowBg: '#0B120E', rowBorder: '#1E463055', iconRadius: '2px', iconFont: '17px/34px ui-monospace,Menlo,Consolas,monospace',
+        nameFont: '700 14px ui-monospace,Menlo,Consolas,monospace', nameTransform: 'none', badgeFont: '11px ui-monospace,Menlo,Consolas,monospace',
+        paneBg: 'repeating-linear-gradient(0deg,#060A08 0 3px,#090F0B 3px 4px)', statusFont: '700 11px ui-monospace,Menlo,Consolas,monospace',
+        footerFont: '11px ui-monospace,Menlo,Consolas,monospace', photoRadius: '4px'
+      };
+      case 'grimoire': return {
+        maxWidth: '400px', radius: '10px', frameBorder: '6px double #8A6D2F',
+        frameBg: 'linear-gradient(#F2E5C8,#E7D6AE)', ring: '#B8860B',
+        font: 'Georgia,serif', text: '#3A2A18', accent: '#8A4B2A',
+        headerBg: 'linear-gradient(150deg,#F7EDD3,#EDDCB4)', headerBorder: '#8A6D2F88', headerRadius: '6px',
+        titleFont: '34px Georgia,serif', placeFont: 'bold 10px/1.45 Georgia,serif',
+        ownerFont: 'italic 14px Georgia,serif', ownerColor: '#8A4B2A',
+        rowBg: '#F2E5C8', rowBorder: '#8A6D2F44', iconRadius: '50%', iconFont: '18px/34px Georgia,serif',
+        nameFont: 'bold 15px Georgia,serif', nameTransform: 'none', badgeFont: 'italic 11px Georgia,serif',
+        paneBg: '#F7EDD3', statusFont: '12px Georgia,serif', footerFont: 'italic 11px Georgia,serif',
+        photoRadius: '6px'
+      };
+      case 'case_file': return {
+        maxWidth: '420px', radius: '4px', frameBorder: '2px solid #8A7A5A',
+        frameBg: 'linear-gradient(#EFE3C4,#E2D2AC)', ring: '#A33B2E',
+        font: 'Arial,sans-serif', text: '#2E2620', accent: '#A33B2E',
+        headerBg: 'linear-gradient(150deg,#F7EFD8,#EBDCB8)', headerBorder: '#8A7A5A88', headerRadius: '3px',
+        titleFont: '700 28px Arial,sans-serif', placeFont: 'bold 10px/1.45 Arial,sans-serif',
+        ownerFont: '700 13px Arial,sans-serif', ownerColor: '#A33B2E',
+        rowBg: '#EFE3C4', rowBorder: '#8A7A5A55', iconRadius: '3px', iconFont: '18px/34px Arial,sans-serif',
+        nameFont: 'bold 14px Arial,sans-serif', nameTransform: 'uppercase', badgeFont: '11px Arial,sans-serif',
+        paneBg: '#F7EFD8', statusFont: 'bold 11px Arial,sans-serif', footerFont: '11px Arial,sans-serif',
+        photoRadius: '3px'
+      };
+      default: return { // phone — original values, byte-identical render
+        maxWidth: '360px', radius: '32px', frameBorder: `5px solid ${p.background}`,
+        frameBg: `linear-gradient(${p.panel},${p.background})`, ring: p.accent,
+        font: 'Arial,sans-serif', text: p.text, accent: p.accent,
+        headerBg: `linear-gradient(150deg,${p.panel},${p.background})`, headerBorder: `${p.accent}44`, headerRadius: '16px',
+        titleFont: '38px Georgia,serif', placeFont: 'bold 10px/1.45 Arial,sans-serif',
+        ownerFont: 'italic 14px Georgia,serif', ownerColor: p.accent,
+        rowBg: p.panel, rowBorder: `${p.accent}22`, iconRadius: '11px', iconFont: '20px/34px Arial,sans-serif',
+        nameFont: 'bold 14px Arial,sans-serif', nameTransform: 'none', badgeFont: '11px Arial,sans-serif',
+        paneBg: p.background, statusFont: 'bold 11px Arial,sans-serif', footerFont: '11px Arial,sans-serif',
+        photoRadius: '12px'
+      };
+    }
+  }
+
   registerBlock({
-    type: 'phone', name: 'Phone', thumbnail: '📱', menuGroup: 'artifacts', menuOrder: 11,
-    description: 'A phone artifact: device chrome (status bar, clock widget, optional photo) over apps, each app an exclusive-accordion row (icon, name, teasing badge) holding ordinary blocks in an internal scroll pane. Opening one app closes the others; readers excavate the character by tapping. Use it when the character\'s inner life is the point — a discovery artifact, not a container for the whole bio. 3–6 apps (hard cap 8); each app earns its row with a badge that teases ("Draft · You ♡", "16 chats", "11:45 pm"). Do not duplicate the bio\'s main content inside it. Apps contain existing blocks: Messages -> chat_thread, Photos -> gallery, Diary -> text_panel/foldout entries, Calendar -> foldouts; nested foldouts inside apps create excavation depth. One phone per bio, and not every bot needs one — restraint. Chrome colors derive from the bio palette; per-app icon colors are the only free colors. A phone may sit inside a section and sections may sit inside apps, but never a phone inside a phone. Photo is URL-only: placeholder:<slug> or asset:<slug>, never a real URL.',
+    type: 'phone', name: 'Device', thumbnail: '📱', menuGroup: 'artifacts', menuOrder: 11,
+    description: 'A device artifact — one block, five themed skins (theme field): phone (personal inner life: messages, diary, photos), communicator (team ops: channels, unread badges, mission clock), terminal (system/logs: directories, host line, phosphor monospace), grimoire (magic/knowledge: chapters, warnings, marginalia), case_file (investigation: suspects, evidence, timeline tabs). Choose the device the character would actually carry; the theme is fiction, the mechanics are identical: device chrome (status bar, header widget, optional photo) over exclusive-accordion rows (icon, name, teasing badge) holding ordinary blocks in an internal scroll pane. Opening one row closes the others; readers excavate the character by tapping — a discovery artifact, not a container for the whole bio. Setting theme fills header defaults and seed rows only over empty/untouched values; supply your own time/place/owner/apps to override. 3–6 rows (hard cap 8); each row earns its place with a badge that teases in the theme idiom ("Draft · You ♡", "2 unread", "3 files", "read last", "14 items"). Do not duplicate the bio\'s main content inside it. Rows contain existing blocks: Messages/Ops -> chat_thread, Photos/Evidence -> gallery, Diary/Chapters -> text_panel/foldout entries, Logs/Timeline -> foldouts; nested foldouts inside rows create excavation depth. One device per bio, and not every bot needs one — restraint. Phone/communicator chrome derives from the bio palette; terminal/grimoire/case_file use fixed in-fiction surfaces. Per-row icon colors are free colors. A device may sit inside a section and sections may sit inside rows, but never a device inside a device. Photo is URL-only: placeholder:<slug> or asset:<slug>, never a real URL.',
     fields: [
-      { key: 'time', type: 'text', label: 'Clock time', purpose: 'Status-bar and widget clock, e.g. 11:45. The moment the phone is frozen at.' },
-      { key: 'place', type: 'text', label: 'Place / date line', purpose: 'Small uppercase line under the clock, e.g. Friday · Tokyo.' },
-      { key: 'owner', type: 'text', label: 'Owner label', purpose: 'Whose phone this is, e.g. Reina’s phone. Italic under the place line.' },
+      { key: 'theme', type: 'choice', label: 'Theme', purpose: 'Device skin: phone (personal), communicator (team ops), terminal (system/logs), grimoire (magic), case_file (investigation). Re-skins chrome and fills header/seed rows over untouched defaults only.', options: DEVICE_THEME_IDS },
+      { key: 'time', type: 'text', label: 'Clock / header title', purpose: 'Status-bar and widget headline: 11:45 (phone), T-04:12 (communicator), > READY (terminal), Grimoire, CASE FILE.' },
+      { key: 'place', type: 'text', label: 'Place / status line', purpose: 'Small uppercase line under the headline, e.g. Friday · Tokyo, HOST // ARCHIVE-07, Classification · Internal.' },
+      { key: 'owner', type: 'text', label: 'Owner / unit label', purpose: 'Whose device this is, e.g. Reina’s phone, Unit comms, Property of —, Subject: —.' },
       ...imageFields('photo'),
-      { key: 'apps', type: 'list', label: 'Apps', purpose: '3–6 apps (cap 8). Each app: one-glyph icon, name, teasing badge, icon color, and child blocks.',
+      { key: 'apps', type: 'list', label: 'Apps / rows', purpose: '3–6 rows (cap 8): apps, channels, directories, chapters, or tabs. Each: one-glyph icon, name, teasing badge, icon color, and child blocks.',
         itemDefaults: () => phoneAppDefaults(3),
         itemFields: [
-          { key: 'icon', type: 'text', label: 'Icon glyph', purpose: 'Exactly one glyph, e.g. ✉ ✎ ❀. Extra glyphs are truncated.' },
-          { key: 'name', type: 'text', label: 'App name', purpose: 'Messages, Diary, Photos, Calendar…' },
-          { key: 'badge', type: 'text', label: 'Badge', purpose: 'Teasing right-side text: "Draft · You ♡", "16 chats", "5 photos".' },
-          { key: 'color', type: 'color', label: 'Icon color', purpose: 'App icon tile color.' },
-          { key: 'children', type: 'blocks', label: 'Blocks in this app', purpose: 'Array of ordinary block objects {"type":"...","label":"...","data":{...}} rendered in the app scroll pane. No phone inside a phone.' }
+          { key: 'icon', type: 'text', label: 'Icon glyph', purpose: 'Exactly one glyph, e.g. ✉ ◉ ❦ ▤. Extra glyphs are truncated.' },
+          { key: 'name', type: 'text', label: 'Row name', purpose: 'Messages, Ops, /logs, Chapters, Suspects…' },
+          { key: 'badge', type: 'text', label: 'Badge', purpose: 'Teasing right-side text in theme idiom: "Draft · You ♡", "2 unread", "read last", "14 items".' },
+          { key: 'color', type: 'color', label: 'Icon color', purpose: 'Row icon tile color.' },
+          { key: 'children', type: 'blocks', label: 'Blocks in this row', purpose: 'Array of ordinary block objects {"type":"...","label":"...","data":{...}} rendered in the row scroll pane. No device inside a device.' }
         ] }
     ],
     defaults: () => ({
+      theme: 'phone', themeApplied: 'phone',
       time: '11:45', place: '', owner: '',
       photoUrl: '', photoAlt: '', photoDecorative: false,
       apps: [0, 1, 2].map(i => ({ id: generateId(), ...phoneAppDefaults(i) }))
@@ -1017,27 +1189,32 @@
     render(block, palette) {
       const d = normalizePhoneData(clone(block.data || {}));
       const p = palette;
-      // Exclusive group unique per phone instance: block ids are unique
-      // per draft (duplicates regenerate), so two phones never share
+      const t = deviceTheme(d.theme);
+      const c = deviceChrome(d.theme, p);
+      // Exclusive group unique per device instance: block ids are unique
+      // per draft (duplicates regenerate), so two devices never share
       // an accordion, and the bb-phone- prefix can't collide with
       // section/foldout bb-g- groups.
       const groupName = `bb-phone-${hashString(block.id || JSON.stringify(d))}`;
       const photo = imageHtml(d.photoUrl, d.photoAlt, d.photoDecorative,
-        'display:block;width:100%;height:128px;border-radius:12px;object-fit:cover;object-position:center 30%', 'portrait');
-      const header = `<div style="display:flex;gap:12px;align-items:center;margin:0 8px 8px;padding:14px;background:linear-gradient(150deg,${p.panel},${p.background});border:1px solid ${p.accent}44;border-radius:16px"><div style="flex:1;min-width:0"><div style="font:38px Georgia,serif;line-height:1">${esc(d.time)}</div>${d.place ? `<div style="font:bold 10px/1.45 Arial,sans-serif;letter-spacing:1.3px;text-transform:uppercase">${esc(d.place)}</div>` : ''}${d.owner ? `<div style="font:italic 14px Georgia,serif;margin-top:10px;color:${p.accent}">${esc(d.owner)}</div>` : ''}</div>${photo ? `<div style="width:43%;max-width:103px;flex:none">${photo}</div>` : ''}</div>`;
+        `display:block;width:100%;height:128px;border-radius:${c.photoRadius};object-fit:cover;object-position:center 30%`, 'portrait');
+      const header = `<div style="display:flex;gap:12px;align-items:center;margin:0 8px 8px;padding:14px;background:${c.headerBg};border:1px solid ${c.headerBorder};border-radius:${c.headerRadius}"><div style="flex:1;min-width:0"><div style="font:${c.titleFont};line-height:1">${esc(d.time)}</div>${d.place ? `<div style="font:${c.placeFont};letter-spacing:1.3px;text-transform:uppercase">${esc(d.place)}</div>` : ''}${d.owner ? `<div style="font:${c.ownerFont};margin-top:10px;color:${c.ownerColor}">${esc(d.owner)}</div>` : ''}</div>${photo ? `<div style="width:43%;max-width:103px;flex:none">${photo}</div>` : ''}</div>`;
       const apps = d.apps.map(app => {
         const inner = (app.children || []).map(child => {
           const def = BLOCK_TYPES[child.type];
-          if (!def || child.type === 'phone') return ''; // unknown/phone-in-phone: omitted, warned elsewhere
+          if (!def || child.type === 'phone') return ''; // unknown/device-in-device: omitted, warned elsewhere
           return def.render(child, resolvePalette(p, child));
         }).filter(Boolean).join('<div style="height:10px"></div>');
         const pane = inner ||
-          `<div style="font:italic 13px Georgia,serif;opacity:.7;padding:6px 2px">Nothing here yet.</div>`;
-        return `<details name="${groupName}" style="background:${p.panel}"><summary style="list-style:none;cursor:pointer;padding:0 13px;height:54px;display:flex;align-items:center;gap:10px;border-bottom:1px solid ${p.accent}22"><span style="background:${app.color};color:#fff;font:20px/34px Arial,sans-serif;width:34px;text-align:center;border-radius:11px;flex:none">${esc(app.icon)}</span><b style="flex:1;min-width:0;font:bold 14px Arial,sans-serif;overflow-wrap:anywhere">${esc(app.name)}</b>${app.badge ? `<span style="font:11px Arial,sans-serif;color:${p.accent};text-align:right">${esc(app.badge)}</span>` : ''}<span style="color:${p.accent};font:19px Georgia,serif">↕</span></summary><div style="height:340px;overflow-y:auto;overflow-x:hidden;background:${p.background};padding:10px;scrollbar-width:thin;scrollbar-color:${p.accent} ${p.background}">${pane}</div></details>`;
+          `<div style="font:italic 13px Georgia,serif;opacity:.7;padding:6px 2px">${esc(t.emptyPane)}</div>`;
+        const nameTransform = c.nameTransform === 'none' ? '' : `;text-transform:${c.nameTransform};letter-spacing:.06em`;
+        return `<details name="${groupName}" style="background:${c.rowBg}"><summary style="list-style:none;cursor:pointer;padding:0 13px;height:54px;display:flex;align-items:center;gap:10px;border-bottom:1px solid ${c.rowBorder}"><span style="background:${app.color};color:#fff;font:${c.iconFont};width:34px;text-align:center;border-radius:${c.iconRadius};flex:none">${esc(app.icon)}</span><b style="flex:1;min-width:0;font:${c.nameFont};overflow-wrap:anywhere${nameTransform}">${esc(app.name)}</b>${app.badge ? `<span style="font:${c.badgeFont};color:${c.accent};text-align:right">${esc(app.badge)}</span>` : ''}<span style="color:${c.accent};font:19px Georgia,serif">↕</span></summary><div style="height:340px;overflow-y:auto;overflow-x:hidden;background:${c.paneBg};padding:10px;scrollbar-width:thin;scrollbar-color:${c.accent} ${p.background}">${pane}</div></details>`;
       }).join('');
       const emptyApps = d.apps.length ? '' :
-        `<div style="padding:16px 13px;font:italic 13px Georgia,serif;opacity:.7">No apps yet.</div>`;
-      return `<div style="box-sizing:border-box;width:100%;max-width:360px;margin:12px auto;background:linear-gradient(${p.panel},${p.background});border:5px solid ${p.background};border-radius:32px;overflow:hidden;color:${p.text};box-shadow:${p.accent} 0 0 0 2px,rgba(0,0,0,.35) 0 10px 24px;font-family:Arial,sans-serif;overflow-wrap:anywhere"><div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;font:bold 11px Arial,sans-serif"><span>${esc(d.time)}</span><span style="background:${p.background};border-radius:10px;width:61px;height:15px"></span><span>▂▄▆ ▰</span></div>${header}${apps}${emptyApps}<div style="text-align:center;padding:10px;font:11px Arial,sans-serif;opacity:.75">Tap the app title to return home<div style="width:110px;height:4px;border-radius:2px;background:${p.text}55;margin:7px auto 0"></div></div></div>`;
+        `<div style="padding:16px 13px;font:italic 13px Georgia,serif;opacity:.7">${esc(t.emptyApps)}</div>`;
+      const notch = t.notch ? `<span style="background:${p.background};border-radius:10px;width:61px;height:15px"></span>` : '<span></span>';
+      const homeBar = t.homeBar ? `<div style="width:110px;height:4px;border-radius:2px;background:${c.text}55;margin:7px auto 0"></div>` : '';
+      return `<div style="box-sizing:border-box;width:100%;max-width:${c.maxWidth};margin:12px auto;background:${c.frameBg};border:${c.frameBorder};border-radius:${c.radius};overflow:hidden;color:${c.text};box-shadow:${c.ring} 0 0 0 2px,rgba(0,0,0,.35) 0 10px 24px;font-family:${c.font};overflow-wrap:anywhere"><div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;font:${c.statusFont}"><span>${esc(d.time)}</span>${notch}<span>${esc(t.statusRight)}</span></div>${header}${apps}${emptyApps}<div style="text-align:center;padding:10px;font:${c.footerFont};opacity:.75">${esc(t.footer)}${homeBar}</div></div>`;
     }
   });
 
@@ -1189,15 +1366,15 @@
         errors.push(...validateBlock(child, `${pathPrefix}children[${ci}].`));
       });
     }
-    // Phone apps validate recursively; no phone in a phone. Sections
-    // inside apps are fine, as is a phone inside a section.
+    // Device rows validate recursively; no device in a device.
+    // Sections inside rows are fine, as is a device in a section.
     if (block.type === 'phone') {
       const apps = block.data.apps;
       if (apps !== undefined && !Array.isArray(apps)) {
         errors.push({ path: pathPrefix + 'apps', message: 'Phone apps must be a list.' });
       }
       if (Array.isArray(apps) && apps.length > PHONE_MAX_APPS) {
-        errors.push({ path: pathPrefix + 'apps', message: `A phone holds at most ${PHONE_MAX_APPS} apps.` });
+        errors.push({ path: pathPrefix + 'apps', message: `A device holds at most ${PHONE_MAX_APPS} rows.` });
       }
       (Array.isArray(apps) ? apps : []).forEach((app, ai) => {
         const children = app && app.children;
@@ -1211,7 +1388,7 @@
             return;
           }
           if (child.type === 'phone') {
-            errors.push({ path: `${pathPrefix}apps[${ai}].children[${ci}]`, message: 'A phone cannot contain another phone.' });
+            errors.push({ path: `${pathPrefix}apps[${ai}].children[${ci}]`, message: 'A device cannot contain another device.' });
             return;
           }
           errors.push(...validateBlock(child, `${pathPrefix}apps[${ai}].children[${ci}].`));
@@ -1448,11 +1625,11 @@
           const label = d.owner ? `Phone "${d.owner}"` : 'Phone';
           checkImage(d.photoUrl, d.photoAlt, d.photoDecorative, label + where);
           if (!(d.apps || []).length) {
-            warnings.push({ kind: 'empty-phone', message: `${label} has no apps.` });
+            warnings.push({ kind: 'empty-phone', message: `${label} has no rows.` });
           }
           (d.apps || []).forEach(app => {
             if (!((app && app.children) || []).length) {
-              warnings.push({ kind: 'empty-app', message: `${label} app "${(app && app.name) || 'App'}" has no blocks inside it.` });
+              warnings.push({ kind: 'empty-app', message: `${label} row "${(app && app.name) || 'App'}" has no blocks inside it.` });
             }
             walkBlocks(app && app.children, ` in ${label} app "${(app && app.name) || 'App'}"`);
           });
@@ -1822,6 +1999,9 @@
     normalizeOrnamentData,
     normalizePhoneData,
     PHONE_MAX_APPS,
+    DEVICE_THEMES,
+    DEVICE_THEME_IDS,
+    phoneAppDefaults,
     parseMoneyToCents,
     formatMoney
   };
