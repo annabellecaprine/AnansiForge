@@ -51,10 +51,13 @@ function wire(){
   var name=(document.getElementById('comp-name')||{}).value||'';
   var appearance=(document.getElementById('char-appearance')||{}).value||'';
   var proposal=buildGalleryTraitProposal({name:name,appearance:appearance});
-  downloadProposal(proposal);
+  try{var inbox=JSON.parse(localStorage.getItem('anansi-cross-pollinator-inbox')||'[]');
+   if(!Array.isArray(inbox))inbox=[];inbox.push(proposal);
+   localStorage.setItem('anansi-cross-pollinator-inbox',JSON.stringify(inbox));}
+  catch(e){downloadProposal(proposal);}
   var filled=proposal.characters[0].promptProfile.forms[0].traits.filter(function(t){return t.long;}).length;
   var status=document.getElementById('cross-pollinator-status');
-  if(status)status.textContent='✓ Gallery trait proposal downloaded — '+filled+' trait row(s) tagged from Appearance. Import in Gallery: Profile readiness → Import trait profile proposals.';
+  if(status)status.textContent='✓ Sent to Gallery cross-pollinator inbox — '+filled+' trait row(s) tagged. Open Gallery Profile readiness → Load cross-pollinator inbox.';
  });
 }
 var api={buildGalleryTraitProposal:buildGalleryTraitProposal,wire:wire};
