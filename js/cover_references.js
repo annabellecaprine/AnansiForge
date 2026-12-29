@@ -25,19 +25,34 @@
 
   // Slim by default: embedded covers are presentation-only base64 and the
   // dominant backup size. A full export is an explicit opt-in
-  // (includeCovers: true), never the default.
+  // (includeCovers: true), never the default. Version history caps at 3
+  // per component in slim (remainder + orphans go to the history
+  // sidecar) and compiledCard bodies move to physical storage — see
+  // js/slim_export.js, which owns the canonical defaults.
   const DEFAULT_EXPORT_OPTIONS = Object.freeze({
     includeCovers: false,
     includeActivityLog: true,
-    versionCap: 0,
+    versionCap: 3,
+    includeHistorySidecar: true,
+    slimCompiledCards: true,
+    includeCompiledCardsSidecar: true,
   });
 
   function normalizeExportOptions(options) {
     const o = options && typeof options === 'object' ? options : {};
+    const bool = (v, dflt) => (v === undefined || v === null ? dflt : v === true);
+    let versionCap = 3;
+    if (o.versionCap !== undefined && o.versionCap !== null && o.versionCap !== '') {
+      const n = parseInt(o.versionCap, 10);
+      versionCap = Number.isFinite(n) ? Math.max(0, n) : 3;
+    }
     return {
       includeCovers: o.includeCovers === true,
       includeActivityLog: o.includeActivityLog !== false,
-      versionCap: Math.max(0, parseInt(o.versionCap, 10) || 0),
+      versionCap,
+      includeHistorySidecar: bool(o.includeHistorySidecar, true),
+      slimCompiledCards: bool(o.slimCompiledCards, true),
+      includeCompiledCardsSidecar: bool(o.includeCompiledCardsSidecar, true),
     };
   }
 

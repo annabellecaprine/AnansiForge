@@ -1658,26 +1658,52 @@
 
   // --- Vault Backup / Restore ---
 
-  // options: { includeCovers = false, includeActivityLog = true, versionCap = 0 }
-  //   includeCovers: SLIM BY DEFAULT — embedded covers (base64 images, the
-  //     dominant export size driver, presentation-only) are excluded unless
-  //     the caller explicitly opts into a full export with
-  //     includeCovers: true. Cover references are tiny text and always
-  //     included, so a slim backup still knows where every cover lives.
-  //   includeActivityLog: set false to skip the diagnostic activity log.
-  //   versionCap: max component_versions kept per component (0 = no cap).
-  //     Note the DB itself already prunes to 10 per component on save.
-  // The bundle shape is unchanged (keys always present, possibly empty), so
-  // importVault() accepts slim exports with no format bump.
-  async function exportVault(options = {}) {
+  // options (slim by default, Bradley 2026-12-28):
+  //   { includeCovers = false, includeActivityLog = true, versionCap = 3,
+  //     includeHistorySidecar = true, slimCompiledCards = true,
+  //     includeCompiledCardsSidecar = true }
+  //   includeCovers: embedded covers (base64 images, presentation-only)
+  //     are excluded unless the caller explicitly opts into a full export
+  //     with includeCovers: true. Cover references always ride along.
+  //   versionCap: max component_versions kept per component in the slim
+  //     bundle (default 3; 0 = no cap / full). Versions beyond the cap
+  //     and all orphan versions (deleted components) move to the history
+  //     sidecar — moved, never deleted. The DB itself prunes to 10.
+  //   slimCompiledCards: compiledCard bodies (derived) leave the bundle,
+  //     replaced by {hash, assembledAt?, bytes, storage:'physical'}
+  //     references; bodies export to the compiled-cards physical-storage
+  //     sidecar, like cover images. Full export (slimCompiledCards:
+  //     false) explicitly retains the bodies in the bundle.
+  //   Non-exported stores are named disposable in the manifest/dialog:
+  //     chat_history, snapshots, auto_backups, ensemble_runs,
+  //     bio_assistant_sessions. Tracker metricSnapshots are classified
+  //     evidence (rollup later; no tracker change in this slice).
+  // exportVault() returns just the bundle (back-compat);
+  // exportVaultPackage() also returns the sidecars for separate
+  // downloads. Bundle keys are unchanged, so importVault() accepts slim
+  // exports with no format bump.
+  async function exportVaultPackage(options = {}) {
+    const SE = (typeof window !== 'undefined' && window.SlimExport) || null;
+    const normalized = SE ? SE.normalizeExportOptions(options) : {
+      includeCovers: options.includeCovers === true,
+      includeActivityLog: options.includeActivityLog !== false,
+      versionCap: options.versionCap === undefined ? 3 : Math.max(0, parseInt(options.versionCap, 10) || 0),
+      includeHistorySidecar: options.includeHistorySidecar !== false,
+      slimCompiledCards: options.slimCompiledCards !== false,
+      includeCompiledCardsSidecar: options.includeCompiledCardsSidecar !== false,
+    };
     const {
       includeCovers = false,
-      includeActivityLog = true,
-      versionCap = 0,
-    } = options;
+      includeActivityLog,
+      versionCap,
+      includeHistorySidecar,
+      slimCompiledCards,
+      includeCompiledCardsSidecar,
+    } = normalized;
+    const exportedAt = new Date().toISOString();
 
     const components = await getAllComponents();
-    const projects = await getAllProjects();
+    let projects = await getAllProjects();
     const personas = await getAllPersonas();
     const trackerRecords = await getAllTrackerRecords();
     const bioBuilderRecords = await getAllBioBuilderRecords();
@@ -1705,7 +1731,22 @@
       console.warn('Could not export versions/activity/covers/universes', e);
     }
 
-    if (versionCap > 0 && component_versions.length > 0) {
+    // Cap + orphan split: kept rides in the bundle, the rest is history
+    // sidecar material. Without the pure module, fall back to the old
+    // inline cap (sidecars then unavailable, bundle still slim).
+    let historySidecar = null;
+    let versionCounts = null;
+    if (SE) {
+      const split = SE.splitComponentVersions(
+        component_versions, versionCap, components.map(c => c && c.id).filter(Boolean));
+      component_versions = split.kept;
+      versionCounts = split.counts;
+      if (includeHistorySidecar && split.sidecar.length > 0) {
+        historySidecar = await SE.buildHistorySidecar({
+          versions: split.sidecar, counts: split.counts, versionCap, exportedAt,
+        });
+      }
+    } else if (versionCap > 0 && component_versions.length > 0) {
       const byComp = new Map();
       for (const v of component_versions) {
         const cid = v.componentId || 'unknown';
@@ -1719,10 +1760,52 @@
       }
     }
 
-    return {
+    // compiledCard bodies -> physical-storage sidecar; reference stays.
+    let compiledCardsSidecar = null;
+    let compiledCounts = null;
+    if (SE && slimCompiledCards) {
+      const stripped = await SE.stripCompiledCards(projects);
+      projects = stripped.projects;
+      compiledCounts = stripped.counts;
+      if (includeCompiledCardsSidecar && stripped.entries.length > 0) {
+        compiledCardsSidecar = await SE.buildCompiledCardsSidecar({
+          entries: stripped.entries, exportedAt,
+        });
+      }
+    } else if (SE) {
+      compiledCounts = SE.summarizeCompiledCards(projects);
+    }
+
+    const bundle = {
       _version: 3,
-      _exportedAt: new Date().toISOString(),
-      _exportOptions: { includeCovers, includeActivityLog, versionCap },
+      _exportedAt: exportedAt,
+      _exportOptions: normalized,
+      _manifest: {
+        product: 'AnansiForge',
+        slim: SE ? SE.isSlimExport(normalized) : !includeCovers,
+        sections: {
+          components: components.length,
+          projects: projects.length,
+          personas: personas.length,
+          trackerRecords: trackerRecords.length,
+          bioBuilderRecords: bioBuilderRecords.length,
+          bioThemes: bioThemes.length,
+          component_versions: component_versions.length,
+          activity_log: activity_log.length,
+          covers: covers.length,
+          coverReferences: coverReferences.length,
+          universes: universes.length,
+        },
+        versionHistory: versionCounts,
+        compiledCards: compiledCounts,
+        sidecars: {
+          history: historySidecar ? { records: historySidecar.manifest.records, hash: historySidecar.manifest.hash } : null,
+          compiledCards: compiledCardsSidecar ? { records: compiledCardsSidecar.manifest.records, hash: compiledCardsSidecar.manifest.hash } : null,
+        },
+        disposableStores: SE ? SE.DISPOSABLE_STORES.map(s => s.store)
+          : ['chat_history', 'snapshots', 'auto_backups', 'ensemble_runs', 'bio_assistant_sessions'],
+        classification: SE ? SE.STORE_CLASSIFICATION : undefined,
+      },
       components,
       projects,
       personas,
@@ -1735,6 +1818,105 @@
       coverReferences,
       universes
     };
+    return { bundle, historySidecar, compiledCardsSidecar, options: normalized };
+  }
+
+  async function exportVault(options = {}) {
+    const { bundle } = await exportVaultPackage(options);
+    return bundle;
+  }
+
+  // Import a history sidecar (tolerant parse): upserts its
+  // component_versions back into the store. Orphan versions restore as
+  // orphans — archiving them was the point; nothing is dropped here.
+  async function importHistorySidecar(input) {
+    const SE = (typeof window !== 'undefined' && window.SlimExport) || null;
+    if (!SE) throw new Error('Slim export module failed to load — reload Forge and try again.');
+    const parsed = SE.parseHistorySidecar(input);
+    if (!parsed.ok) throw new Error(parsed.errors.join(' ') || 'Unrecognised history sidecar.');
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('component_versions')) {
+      return { imported: 0, skipped: parsed.skipped + parsed.versions.length };
+    }
+    if (parsed.versions.length) {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('component_versions', 'readwrite');
+        const store = tx.objectStore('component_versions');
+        parsed.versions.forEach(rec => store.put(rec));
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    markVaultDirty();
+    return { imported: parsed.versions.length, skipped: parsed.skipped, manifest: parsed.manifest };
+  }
+
+  // Preview a compiled-cards sidecar against current projects: what the
+  // stored card was vs what is on the project now. No writes.
+  async function previewCompiledCardsSidecar(input) {
+    const SE = (typeof window !== 'undefined' && window.SlimExport) || null;
+    if (!SE) throw new Error('Slim export module failed to load — reload Forge and try again.');
+    const parsed = SE.parseCompiledCardsSidecar(input);
+    if (!parsed.ok) throw new Error(parsed.errors.join(' ') || 'Unrecognised compiled-cards sidecar.');
+    const rows = [];
+    for (const entry of parsed.entries) {
+      const project = await getProject(entry.projectId);
+      if (!project) {
+        rows.push({ ...entry, compiledCard: undefined, status: 'missing-project', diff: null, diffText: 'Project not in this vault.' });
+        continue;
+      }
+      const decision = SE.decideRepopulate({ storedCard: project.compiledCard, sidecarCard: entry.compiledCard });
+      rows.push({
+        projectId: entry.projectId,
+        projectName: project.name || entry.projectName,
+        hash: entry.hash,
+        status: decision.action,
+        reason: decision.reason,
+        diff: decision.diff,
+        diffText: decision.diff ? SE.diffSummaryText(decision.diff) : decision.reason,
+      });
+    }
+    return { rows, skipped: parsed.skipped, manifest: parsed.manifest, entries: parsed.entries };
+  }
+
+  // Apply a compiled-cards sidecar. Reference-only / card-less projects
+  // repopulate from physical storage. Projects whose current body
+  // differs are only overwritten when decisions[projectId] === 'update'
+  // (or decisions === 'update-all'); the default is keep.
+  async function importCompiledCardsSidecar(input, decisions = {}) {
+    const SE = (typeof window !== 'undefined' && window.SlimExport) || null;
+    if (!SE) throw new Error('Slim export module failed to load — reload Forge and try again.');
+    const parsed = SE.parseCompiledCardsSidecar(input);
+    if (!parsed.ok) throw new Error(parsed.errors.join(' ') || 'Unrecognised compiled-cards sidecar.');
+    let repopulated = 0;
+    let updated = 0;
+    let kept = 0;
+    let identical = 0;
+    let missingProject = 0;
+    for (const entry of parsed.entries) {
+      const project = await getProject(entry.projectId);
+      if (!project) { missingProject++; continue; }
+      const decision = SE.decideRepopulate({ storedCard: project.compiledCard, sidecarCard: entry.compiledCard });
+      if (decision.action === 'identical') { identical++; continue; }
+      if (decision.action === 'repopulate') {
+        await saveProject(SE.applyCompiledCardDecision(project, entry.compiledCard, 'repopulate'));
+        repopulated++;
+        continue;
+      }
+      if (decision.action === 'offer-update') {
+        const choice = decisions === 'update-all' ? 'update' : decisions[entry.projectId];
+        if (choice === 'update') {
+          await saveProject(SE.applyCompiledCardDecision(project, entry.compiledCard, 'update'));
+          updated++;
+        } else {
+          kept++;
+        }
+        continue;
+      }
+      kept++;
+    }
+    if (repopulated || updated) markVaultDirty();
+    return { repopulated, updated, kept, identical, missingProject, skipped: parsed.skipped };
   }
 
   // Estimated serialized size per export section, for the export options dialog.
@@ -1753,7 +1935,15 @@
       });
     };
     push('components', 'Components', await getAllComponents());
-    push('projects', 'Projects', await getAllProjects());
+    const allProjects = await getAllProjects();
+    push('projects', 'Projects', allProjects);
+    // Derived bodies inside projects, sized separately so the dialog can
+    // show what slimming them to physical storage saves.
+    const SE = (typeof window !== 'undefined' && window.SlimExport) || null;
+    const cardBodies = allProjects
+      .map(p => p && p.compiledCard)
+      .filter(c => c && typeof c === 'object' && !(SE && SE.isCompiledCardReference(c)) && (c.data !== undefined || c.spec !== undefined));
+    push('compiled_cards', 'Compiled cards (derived bodies)', cardBodies);
     push('personas', 'Personas', await getAllPersonas());
     push('trackerRecords', 'Tracker records', await getAllTrackerRecords());
     push('bioBuilderRecords', 'Bio builder records', await getAllBioBuilderRecords());
@@ -1906,10 +2096,33 @@
       }
     }
 
+    // Tolerant embedded sidecars: a bundle that carries its history /
+    // compiled-cards sidecars inline (hand-assembled package) imports
+    // them too. Compiled cards only repopulate reference-only projects
+    // here — overwriting a differing body stays a user decision in the
+    // sidecar import dialog.
+    let importedHistoryVersions = 0;
+    let repopulatedCompiledCards = 0;
+    const SE = (typeof window !== 'undefined' && window.SlimExport) || null;
+    if (SE && (bundle.historySidecar || bundle.compiledCardsSidecar)) {
+      try {
+        if (bundle.historySidecar) {
+          importedHistoryVersions = (await importHistorySidecar(bundle.historySidecar)).imported;
+        }
+        if (bundle.compiledCardsSidecar) {
+          repopulatedCompiledCards = (await importCompiledCardsSidecar(bundle.compiledCardsSidecar)).repopulated;
+        }
+      } catch (e) {
+        console.warn('[importVault] Embedded sidecar import failed', e);
+      }
+    }
+    const compiledCardReferences = SE && Array.isArray(bundle.projects)
+      ? SE.summarizeCompiledCards(bundle.projects).references : 0;
+
     markVaultDirty();
     // NOTE: no atomic rollback across stores — a failure part-way leaves
     // earlier stores imported. Deliberately out of scope for this fix.
-    return { imported, skipped, skippedSections, droppedOrphanBioRecords, importedCoverReferences };
+    return { imported, skipped, skippedSections, droppedOrphanBioRecords, importedCoverReferences, importedHistoryVersions, repopulatedCompiledCards, compiledCardReferences };
   }
 
 
@@ -2011,6 +2224,10 @@
     updateVaultTracker,
     defaultTrackerPipeline,
     exportVault,
+    exportVaultPackage,
+    importHistorySidecar,
+    previewCompiledCardsSidecar,
+    importCompiledCardsSidecar,
     getExportSectionSizes,
     importVault,
     saveComponentVersion,

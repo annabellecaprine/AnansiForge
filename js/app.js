@@ -1651,7 +1651,7 @@
 
       const byKey = Object.fromEntries(sections.map(s => [s.key, s]));
       const sizeNote = (key) => {
-        const s = byKey[key];
+        const s = byKey[key] || (key === 'compiled_cards' ? byKey.compiled_cards : null);
         return s ? ` — ${formatBytes(s.bytes)} (${(s.items || 0).toLocaleString()} items)` : '';
       };
       const optRow = (key, label, note, checked = true) => `
@@ -1661,21 +1661,35 @@
           <span style="color:var(--text-secondary);font-size:.8rem;">${note}</span></span>
         </label>`;
 
+      const disposable = (window.SlimExport && window.SlimExport.DISPOSABLE_STORES) || [
+        { store: 'chat_history' }, { store: 'snapshots' }, { store: 'auto_backups' },
+        { store: 'ensemble_runs' }, { store: 'bio_assistant_sessions' },
+      ];
+      const disposableList = disposable.map(d =>
+        `<li><code>${escapeHTML(d.store)}</code>${d.label ? ' — ' + escapeHTML(d.label) : ''}</li>`).join('');
+
       overlay.innerHTML = `
       <div class="omni-backdrop"></div>
-      <div class="omni-panel" style="max-width: 520px; padding: 24px; text-align: left;">
+      <div class="omni-panel" style="max-width: 560px; padding: 24px; text-align: left; max-height: 88vh; overflow: auto;">
         <h3 style="margin-top:0;margin-bottom:6px;font-size:1.1rem;">💾 Export Vault Backup</h3>
-        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">Slim by default (no embedded covers). Components, projects, personas, universes, tracker records and cover references are always included.</p>
+        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">Slim by default: no embedded covers, version history capped at 3 per component, compiled cards in physical storage. Components, projects, personas, universes, tracker records and cover references are always included. A full export is explicit — tick embedded covers, set the cap to 0, and untick the compiled-cards sidecar to retain everything in one file.</p>
         <div>
           ${optRow('covers', 'Embedded covers (full export)', 'Base64 images — usually the dominant file size. Slim is the default: cover references are always included, so Gallery still knows where every cover lives. Tick only for a full, self-contained backup.', false)}
-          ${optRow('activity_log', 'Activity log', 'Diagnostic log. Not needed to restore production state.')}
+          ${optRow('activity_log', 'Activity log', 'Diagnostic log (evidence). Not needed to restore production state.')}
           <label style="display:flex;align-items:center;gap:10px;padding:8px 0;font-size:.9rem;">
             <span><strong>Max versions per component</strong>${sizeNote('component_versions')}<br>
-            <span style="color:var(--text-secondary);font-size:.8rem;">0 = no limit. The database already keeps at most 10 per component.</span></span>
-            <input type="number" id="export-version-cap" min="0" value="0" style="width:70px;margin-left:auto;" class="mc-modal-input">
+            <span style="color:var(--text-secondary);font-size:.8rem;">Slim default 3. 0 = no limit (full). The database already keeps at most 10 per component.</span></span>
+            <input type="number" id="export-version-cap" min="0" value="3" style="width:70px;margin-left:auto;" class="mc-modal-input">
           </label>
+          ${optRow('history_sidecar', 'History sidecar download', 'Separate .forge.json file with every version beyond the cap plus all orphan versions of deleted components (manifest with counts + hash). History moves, never deletes. Import it through the same Restore button.', true)}
+          ${optRow('compiled_cards', 'Compiled cards to physical storage', 'Derived card bodies leave the slim backup (a {hash, bytes, storage:"physical"} reference stays) and download as a separate compiled-cards .forge.json, like cover images. Untick to retain bodies in the backup (full export).', true)}
         </div>
-        <div style="margin:12px 0;font-size:.9rem;">Estimated size: <strong id="export-est-size">…</strong></div>
+        <div style="margin:10px 0;padding:10px;border:1px solid var(--border-color, #444);border-radius:8px;font-size:.85rem;">
+          <strong>Disposable stores — named, not exported:</strong>
+          <ul style="margin:6px 0 0;padding-left:18px;color:var(--text-secondary);">${disposableList}</ul>
+          <p style="margin:6px 0 0;color:var(--text-secondary);font-size:.8rem;">Tracker metric snapshots are classified evidence; rollup/sidecar is a later slice, so tracker records ride as-is for now. API keys and secret URLs never enter an export.</p>
+        </div>
+        <div style="margin:12px 0;font-size:.9rem;">Estimated backup size: <strong id="export-est-size">…</strong></div>
         <div style="display:flex;justify-content:flex-end;gap:10px;">
           <button id="export-opts-cancel" class="btn btn-ghost" style="padding:8px 16px;">Cancel</button>
           <button id="export-opts-ok" class="btn btn-primary" style="padding:8px 16px;">Download Backup</button>
@@ -1685,50 +1699,80 @@
 
       const updateEst = () => {
         let bytes = 0;
+        const slimCards = overlay.querySelector('[data-opt="compiled_cards"]').checked;
         for (const s of sections) {
+          if (s.key === 'compiled_cards') continue; // already inside projects
           if (s.key === 'covers' && !overlay.querySelector('[data-opt="covers"]').checked) continue;
           if (s.key === 'activity_log' && !overlay.querySelector('[data-opt="activity_log"]').checked) continue;
           bytes += s.bytes;
         }
-        overlay.querySelector('#export-est-size').textContent = '≈ ' + formatBytes(bytes) + ' (versions capped at export)';
+        if (slimCards && byKey.compiled_cards) bytes -= byKey.compiled_cards.bytes;
+        overlay.querySelector('#export-est-size').textContent =
+          '≈ ' + formatBytes(Math.max(0, bytes)) + ' (versions capped at export; sidecars download separately)';
       };
       overlay.querySelectorAll('[data-opt]').forEach(cb => cb.addEventListener('change', updateEst));
+      overlay.querySelector('#export-version-cap').addEventListener('input', updateEst);
       overlay.querySelector('#export-opts-cancel').addEventListener('click', () => finish(null));
       overlay.querySelector('.omni-backdrop').addEventListener('click', () => finish(null));
       overlay.querySelector('#export-opts-ok').addEventListener('click', () => {
+        const capRaw = overlay.querySelector('#export-version-cap').value;
+        const cap = parseInt(capRaw, 10);
         finish({
           includeCovers: overlay.querySelector('[data-opt="covers"]').checked,
           includeActivityLog: overlay.querySelector('[data-opt="activity_log"]').checked,
-          versionCap: Math.max(0, parseInt(overlay.querySelector('#export-version-cap').value, 10) || 0),
+          versionCap: Number.isFinite(cap) ? Math.max(0, cap) : 3,
+          includeHistorySidecar: overlay.querySelector('[data-opt="history_sidecar"]').checked,
+          slimCompiledCards: overlay.querySelector('[data-opt="compiled_cards"]').checked,
+          includeCompiledCardsSidecar: overlay.querySelector('[data-opt="compiled_cards"]').checked,
         });
       });
       updateEst();
     });
   }
 
-  async function downloadVaultBundle(bundle, slim) {
-    const json = JSON.stringify(bundle, null, 2);
+  function downloadJsonFile(payload, filename) {
+    const json = JSON.stringify(payload, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const date = new Date().toISOString().slice(0, 10);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `anansi-forge-backup-${date}${slim ? '-slim' : ''}.json`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     return json.length;
   }
 
+  async function downloadVaultBundle(bundle, slim) {
+    const names = window.SlimExport
+      ? window.SlimExport.exportFilenames(bundle._exportedAt, slim)
+      : { bundle: `anansi-forge-backup-${new Date().toISOString().slice(0, 10)}${slim ? '-slim' : ''}.forge.json` };
+    return downloadJsonFile(bundle, names.bundle);
+  }
+
+  // Explicit FULL export options: self-contained rollback. Covers in,
+  // no version cap, compiledCard bodies retained, no sidecars needed.
+  const FULL_EXPORT_OPTIONS = Object.freeze({
+    includeCovers: true,
+    includeActivityLog: true,
+    versionCap: 0,
+    includeHistorySidecar: false,
+    slimCompiledCards: false,
+    includeCompiledCardsSidecar: false,
+  });
+
   async function handleExportVault({ showDialog = true, options: presetOptions = null } = {}) {
     try {
-      // Slim default (includeCovers: false). A full export is always an
-      // explicit choice — dialog checkbox or presetOptions from a caller
-      // that needs a self-contained rollback (restore / purge gates).
-      let options = window.CoverReferences
-        ? { ...window.CoverReferences.DEFAULT_EXPORT_OPTIONS }
-        : { includeCovers: false, includeActivityLog: true, versionCap: 0 };
+      // Slim default (cap 3, compiled cards physical, sidecars on). A
+      // full export is always an explicit choice — dialog controls or
+      // FULL_EXPORT_OPTIONS from a caller that needs a self-contained
+      // rollback (restore / purge gates).
+      let options = window.SlimExport
+        ? { ...window.SlimExport.DEFAULT_EXPORT_OPTIONS }
+        : (window.CoverReferences
+          ? { ...window.CoverReferences.DEFAULT_EXPORT_OPTIONS }
+          : { includeCovers: false, includeActivityLog: true, versionCap: 3, includeHistorySidecar: true, slimCompiledCards: true, includeCompiledCardsSidecar: true });
       if (presetOptions) options = { ...options, ...presetOptions };
       if (showDialog) {
         const sections = await window.ForgeDB.getExportSectionSizes();
@@ -1736,15 +1780,76 @@
         if (!chosen) return; // user cancelled
         options = chosen;
       }
-      const bundle = await window.ForgeDB.exportVault(options);
-      const slim = !options.includeCovers || !options.includeActivityLog || options.versionCap > 0;
-      const bytes = await downloadVaultBundle(bundle, slim);
+      const pkg = window.ForgeDB.exportVaultPackage
+        ? await window.ForgeDB.exportVaultPackage(options)
+        : { bundle: await window.ForgeDB.exportVault(options), historySidecar: null, compiledCardsSidecar: null };
+      const bundle = pkg.bundle;
+      const slim = window.SlimExport
+        ? window.SlimExport.isSlimExport(options)
+        : (!options.includeCovers || !options.includeActivityLog || options.versionCap > 0);
+      const names = window.SlimExport
+        ? window.SlimExport.exportFilenames(bundle._exportedAt, slim)
+        : { bundle: 'anansi-forge-backup.forge.json', historySidecar: 'anansi-forge-backup-history.forge.json', compiledCardsSidecar: 'anansi-forge-backup-compiled-cards.forge.json' };
+      const bytes = downloadJsonFile(bundle, names.bundle);
+      const extras = [];
+      // Stagger sidecar downloads so browsers do not swallow multiples.
+      if (pkg.historySidecar) {
+        await new Promise(r => setTimeout(r, 350));
+        downloadJsonFile(pkg.historySidecar, names.historySidecar);
+        extras.push(`history sidecar (${pkg.historySidecar.manifest.records} versions)`);
+      }
+      if (pkg.compiledCardsSidecar) {
+        await new Promise(r => setTimeout(r, 350));
+        downloadJsonFile(pkg.compiledCardsSidecar, names.compiledCardsSidecar);
+        extras.push(`compiled-cards sidecar (${pkg.compiledCardsSidecar.manifest.records} cards)`);
+      }
       const total = (bundle.components?.length || 0) + (bundle.projects?.length || 0) + (bundle.personas?.length || 0);
-      showToast(`Vault exported — ${total} records, ${formatBytes(bytes)}.`, 'success');
+      showToast(`Vault exported — ${total} records, ${formatBytes(bytes)}${extras.length ? ' + ' + extras.join(' + ') : ''}.`, 'success');
     } catch (err) {
       console.error(err);
       showToast('Export failed: ' + err.message, 'error');
     }
+  }
+
+  // Compiled-cards sidecar import preview: stored card (what it was) vs
+  // the card on the project now. User decides update vs keep for
+  // differing bodies; reference-only projects repopulate either way.
+  // Resolves 'update-all' | 'keep' | null (cancel).
+  function showCompiledCardsImportDialog(preview) {
+    return new Promise((resolve) => {
+      let done = false;
+      const overlay = document.createElement('div');
+      overlay.className = 'omni-overlay';
+      overlay.style.zIndex = '10000';
+      const finish = (val) => { if (!done) { done = true; overlay.remove(); resolve(val); } };
+      const rows = preview.rows.slice(0, 40).map(r => `
+        <li style="margin:4px 0;"><strong>${escapeHTML(r.projectName || r.projectId)}</strong>
+          — ${escapeHTML(r.status)}: <span style="color:var(--text-secondary);">${escapeHTML(r.diffText || r.reason || '')}</span></li>`).join('');
+      const more = preview.rows.length > 40 ? `<p style="font-size:.85rem;color:var(--text-secondary);">…and ${preview.rows.length - 40} more.</p>` : '';
+      const differs = preview.rows.filter(r => r.status === 'offer-update').length;
+      const repopulate = preview.rows.filter(r => r.status === 'repopulate').length;
+      overlay.innerHTML = `
+      <div class="omni-backdrop"></div>
+      <div class="omni-panel" style="max-width: 600px; padding: 24px; text-align: left; max-height: 88vh; overflow: auto;">
+        <h3 style="margin-top:0;margin-bottom:6px;font-size:1.1rem;">🗂️ Compiled Cards (physical storage)</h3>
+        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">
+          ${repopulate} project(s) hold only a reference and will repopulate from the stored card.
+          ${differs} project(s) already have a card that differs from the stored one — your call below.
+          Nothing is overwritten until you choose.</p>
+        <ul style="margin:8px 0;padding-left:18px;font-size:.85rem;">${rows}</ul>
+        ${more}
+        <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+          <button id="cc-import-cancel" class="btn btn-ghost" style="padding:8px 16px;">Cancel</button>
+          <button id="cc-import-keep" class="btn btn-secondary" style="padding:8px 16px;">Keep current (fill references only)</button>
+          <button id="cc-import-update" class="btn btn-primary" style="padding:8px 16px;">Update to stored cards</button>
+        </div>
+      </div>`;
+      document.body.appendChild(overlay);
+      overlay.querySelector('.omni-backdrop').addEventListener('click', () => finish(null));
+      overlay.querySelector('#cc-import-cancel').addEventListener('click', () => finish(null));
+      overlay.querySelector('#cc-import-keep').addEventListener('click', () => finish('keep'));
+      overlay.querySelector('#cc-import-update').addEventListener('click', () => finish('update-all'));
+    });
   }
 
   // showConfirmModal is now global via js/modals/confirm_modal.js
@@ -1758,7 +1863,38 @@
       }
       const text = await file.text();
       const bundle = JSON.parse(text);
+
+      // Sidecars import through this same Restore button. History
+      // sidecar: version records upsert back (orphans included).
+      if (window.SlimExport && window.SlimExport.isHistorySidecar(bundle)) {
+        const parsed = window.SlimExport.parseHistorySidecar(bundle);
+        const confirmHistory = await showConfirmModal({
+          title: '🕘 Import History Sidecar',
+          message: `Import <strong>${parsed.versions.length} component version(s)</strong> from <em>"${escapeHTML(file.name)}"</em> back into version history? Existing versions with the same id are overwritten; nothing is deleted.`,
+          okText: 'Import History',
+          cancelText: 'Cancel'
+        });
+        if (!confirmHistory) return;
+        const result = await window.ForgeDB.importHistorySidecar(bundle);
+        showToast(`History sidecar imported — ${result.imported} versions restored.${result.skipped ? ` ${result.skipped} skipped (invalid).` : ''}`, 'success');
+        return;
+      }
+
+      // Compiled-cards physical-storage sidecar: preview stored vs
+      // current, user decides update/keep before any overwrite.
+      if (window.SlimExport && window.SlimExport.isCompiledCardsSidecar(bundle)) {
+        const preview = await window.ForgeDB.previewCompiledCardsSidecar(bundle);
+        const choice = await showCompiledCardsImportDialog(preview);
+        if (!choice) return;
+        const result = await window.ForgeDB.importCompiledCardsSidecar(bundle, choice);
+        showToast(`Compiled cards — ${result.repopulated} repopulated, ${result.updated} updated, ${result.kept} kept, ${result.identical} already identical${result.missingProject ? `, ${result.missingProject} missing project(s)` : ''}.`, 'success');
+        refreshProjectsList();
+        return;
+      }
+
       const total = (bundle.components?.length || 0) + (bundle.projects?.length || 0) + (bundle.personas?.length || 0);
+      const cardRefs = window.SlimExport && Array.isArray(bundle.projects)
+        ? window.SlimExport.summarizeCompiledCards(bundle.projects).references : 0;
 
       const wantBackup = await showConfirmModal({
         title: '⚠️ Vault Restore Backup Recommendation',
@@ -1770,12 +1906,12 @@
       if (wantBackup) {
         // Explicit FULL backup: this is the rollback for the restore, so it
         // must be self-contained even though slim is the export default.
-        await handleExportVault({ showDialog: false, options: { includeCovers: true } });
+        await handleExportVault({ showDialog: false, options: { ...FULL_EXPORT_OPTIONS } });
       }
 
       const confirmProceed = await showConfirmModal({
         title: '📥 Confirm Vault Import',
-        message: `Proceed with importing <strong>${total} records</strong> from <em>"${escapeHTML(file.name)}"</em> into your Vault?`,
+        message: `Proceed with importing <strong>${total} records</strong> from <em>"${escapeHTML(file.name)}"</em> into your Vault?${cardRefs ? `<br><br>${cardRefs} project(s) carry compiled-card references (physical storage) — import the compiled-cards sidecar afterwards to repopulate the card bodies, or open a project in the Assembler to regenerate.` : ''}`,
         okText: 'Proceed Import',
         cancelText: 'Cancel'
       });
@@ -1787,7 +1923,9 @@
       const result = await window.ForgeDB.importVault(bundle);
       const imported = result?.imported ?? total;
       const skipped = result?.skipped ?? 0;
-      showToast(`Vault restored — ${imported} records imported.${skipped > 0 ? ` ${skipped} skipped (invalid).` : ''}`, 'success');
+      const refNote = result?.compiledCardReferences
+        ? ` ${result.compiledCardReferences} compiled-card reference(s) await their physical-storage sidecar.` : '';
+      showToast(`Vault restored — ${imported} records imported.${skipped > 0 ? ` ${skipped} skipped (invalid).` : ''}${refNote}`, 'success');
       refreshVaultList();
       refreshProjectsList();
     } catch (err) {
@@ -2063,7 +2201,7 @@
     $('#cover-refs-backup-btn').addEventListener('click', async () => {
       // Explicit FULL export — the purge rollback. Only unlock PURGE after
       // the download actually ran.
-      await handleExportVault({ showDialog: false, options: { includeCovers: true } });
+      await handleExportVault({ showDialog: false, options: { ...FULL_EXPORT_OPTIONS } });
       backupDownloaded = true;
       $('#cover-refs-purge-word').disabled = false;
       $('#cover-refs-trash-word').disabled = false;
@@ -3119,7 +3257,7 @@
           // Slim auto-backups: covers are presentation-only and dominate file
           // size, so they are excluded from the silent 30-minute snapshots.
           // Exclude activity log and cap versions to 1 to keep background memory minimal.
-          const bundle = await window.ForgeDB.exportVault({ includeCovers: false, includeActivityLog: false, versionCap: 1 });
+          const bundle = await window.ForgeDB.exportVault({ includeCovers: false, includeActivityLog: false, versionCap: 1, includeHistorySidecar: false, slimCompiledCards: true, includeCompiledCardsSidecar: false });
           await window.ForgeDB.saveAutoBackup(JSON.stringify(bundle));
           console.log('[Auto-Backup] Saved silent IndexedDB vault backup.');
         } catch (e) {

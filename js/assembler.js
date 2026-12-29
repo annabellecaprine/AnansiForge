@@ -516,6 +516,67 @@
 
   // --- Assembler Workspace View ---
 
+  // Compiled-card lookup check (slim/physical-storage ruling): on
+  // project open, compare what the stored card was against a freshly
+  // regenerated card. Reference-only projects (body in the physical
+  // sidecar) offer regeneration; differing bodies are the user's call
+  // — update to regenerated or keep stored. The same stored/regenerated
+  // pair is only asked about once (decision remembered by hash pair).
+  async function checkCompiledCardOnLookup(project) {
+    const SE = window.SlimExport;
+    if (!SE || !project || !Array.isArray(project.componentIds) || project.componentIds.length === 0) return;
+    try {
+      const regenerated = await compileCardData();
+      const stored = project.compiledCard;
+      if (SE.isCompiledCardReference(stored)) {
+        const regenHash = await SE.hashValue(regenerated);
+        const matches = regenHash === stored.hash;
+        const update = await showConfirmModal({
+          title: '🗂️ Compiled Card in Physical Storage',
+          message: `This project's compiled card body lives in the physical-storage sidecar (reference <code>${escapeHTML(String(stored.hash).slice(0, 19))}…</code>, ${stored.bytes || '?'} bytes).<br><br>` +
+            (matches
+              ? 'The regenerated card <strong>matches</strong> the stored reference hash. Repopulate the project with the regenerated card?'
+              : 'The regenerated card <strong>differs</strong> from the stored reference — components changed since it was assembled, or the sidecar holds a different card. Import the compiled-cards sidecar to see/restore what it was, or repopulate with the regenerated card now?'),
+          okText: 'Repopulate (regenerated)',
+          cancelText: 'Keep reference'
+        });
+        if (update) {
+          const fresh = await window.ForgeDB.getProject(project.id);
+          if (fresh) {
+            fresh.compiledCard = regenerated;
+            await window.ForgeDB.saveProject(fresh);
+            if (window.showToast) window.showToast('Compiled card repopulated from regenerated card.', 'success');
+          }
+        }
+        return;
+      }
+      const decision = SE.decideRepopulate({ storedCard: stored, regeneratedCard: regenerated });
+      if (decision.action !== 'offer-update') return;
+      const pairKey = 'anansi_cc_lookup_' + project.id;
+      const pairHash = (await SE.hashValue(stored)) + '|' + (await SE.hashValue(regenerated));
+      try {
+        if (localStorage.getItem(pairKey) === pairHash) return; // already decided for this pair
+      } catch (e) { /* storage unavailable; ask anyway */ }
+      const update = await showConfirmModal({
+        title: '🗂️ Stored Card vs Regenerated',
+        message: `The stored compiled card differs from what the components assemble now:<br><br><strong>${escapeHTML(SE.diffSummaryText(decision.diff))}</strong><br><br>Update the stored card to the regenerated one, or keep what it was?`,
+        okText: 'Update to regenerated',
+        cancelText: 'Keep stored'
+      });
+      try { localStorage.setItem(pairKey, pairHash); } catch (e) { /* ignore */ }
+      if (update) {
+        const fresh = await window.ForgeDB.getProject(project.id);
+        if (fresh) {
+          fresh.compiledCard = regenerated;
+          await window.ForgeDB.saveProject(fresh);
+          if (window.showToast) window.showToast('Stored compiled card updated to regenerated card.', 'success');
+        }
+      }
+    } catch (err) {
+      console.warn('Compiled-card lookup check skipped:', err);
+    }
+  }
+
   async function openAssemblerScreen(projectId = null) {
     coverDataUrl = null; // Reset state
     coverResolution = null;
@@ -542,6 +603,8 @@
 
         document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
         assemblerView.classList.add('active');
+        // Lookup hook: stored card vs regenerated — user decides.
+        checkCompiledCardOnLookup(project);
         return;
       }
     }

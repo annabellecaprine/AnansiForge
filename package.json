@@ -5,7 +5,7 @@
   "main": "index.html",
   "scripts": {
     "start": "http-server ./ -p 5000",
-    "test": "node tests/bio_builder.test.js && node tests/cover_references.test.js"
+    "test": "node tests/bio_builder.test.js && node tests/cover_references.test.js && node tests/slim_export.test.js"
   },
   "dependencies": {},
   "devDependencies": {
