@@ -37,6 +37,19 @@ function buildGalleryTraitProposal(input){
      appearanceModifiedFromTraits:false}],outfits:[],source:'forge-cross-pollinator',
     confidence:'proposal'}}]};
 }
+var DEFAULT_STATUS='Cross-pollinator tags Age/Skin/Face/Eyes/Hair/Build/Signature/Palette/Actor anchor from Appearance and sends directly to Gallery inbox on shared origin. Forge keeps personality; Gallery keeps art.';
+function foundTraits(proposal){
+ var ch=(proposal&&proposal.characters&&proposal.characters[0])||{};
+ var form=((ch.promptProfile||{}).forms||[])[0]||{};
+ return (form.traits||[]).filter(function(t){return t.long;})
+  .map(function(t){return {trait:t.trait,value:t.long};});
+}
+function mergeInbox(inbox,proposal){
+ var name=clean(((proposal.characters||[])[0]||{}).name).toLowerCase();
+ var kept=(Array.isArray(inbox)?inbox:[]).filter(function(x){
+  return clean(((x.characters||[])[0]||{}).name).toLowerCase()!==name;});
+ kept.push(proposal);return kept;
+}
 function downloadProposal(proposal){
  var blob=new Blob([JSON.stringify(proposal,null,2)+'\n'],{type:'application/json'});
  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
@@ -47,20 +60,45 @@ function downloadProposal(proposal){
 function wire(){
  var btn=document.getElementById('cross-pollinator-export');
  if(!btn||btn.dataset.wired)return;btn.dataset.wired='1';
+ var status=document.getElementById('cross-pollinator-status');
+ function currentKey(){
+  return ((document.getElementById('comp-name')||{}).value||'')+'\n'+
+   ((document.getElementById('char-appearance')||{}).value||'');
+ }
+ var lastKey=currentKey(),dirty=false;
+ function resetIfSwitched(){
+  var key=currentKey();
+  if(key!==lastKey){lastKey=key;
+   if(dirty&&status){status.textContent=DEFAULT_STATUS;dirty=false;}}
+ }
+ ['comp-name','char-appearance'].forEach(function(id){
+  var el=document.getElementById(id);
+  if(el)el.addEventListener('input',resetIfSwitched);});
+ /* Character switches populate fields programmatically (no input event). */
+ setInterval(resetIfSwitched,500);
  btn.addEventListener('click',function(){
   var name=(document.getElementById('comp-name')||{}).value||'';
   var appearance=(document.getElementById('char-appearance')||{}).value||'';
   var proposal=buildGalleryTraitProposal({name:name,appearance:appearance});
+  var found=foundTraits(proposal);
+  lastKey=currentKey();dirty=true;
+  if(!found.length){
+   if(status)status.textContent='\u25cb No traits found in Appearance for '+
+    (clean(name)||'this character')+' \u2014 nothing sent to Gallery. '+
+    'Add age/skin/face/eyes/hair/build wording and try again.';
+   return;
+  }
   try{var inbox=JSON.parse(localStorage.getItem('anansi-cross-pollinator-inbox')||'[]');
-   if(!Array.isArray(inbox))inbox=[];inbox.push(proposal);
-   localStorage.setItem('anansi-cross-pollinator-inbox',JSON.stringify(inbox));}
+   localStorage.setItem('anansi-cross-pollinator-inbox',
+    JSON.stringify(mergeInbox(inbox,proposal)));}
   catch(e){downloadProposal(proposal);}
-  var filled=proposal.characters[0].promptProfile.forms[0].traits.filter(function(t){return t.long;}).length;
-  var status=document.getElementById('cross-pollinator-status');
-  if(status)status.textContent='✓ Sent to Gallery cross-pollinator inbox — '+filled+' trait row(s) tagged. Open Gallery Profile readiness → Load cross-pollinator inbox.';
+  if(status)status.textContent='\u2713 Sent '+(clean(name)||'character')+
+   ' to Gallery cross-pollinator inbox \u2014 found: '+
+   found.map(function(t){return t.trait+': '+t.value;}).join(' \u00b7 ')+
+   '. Open Gallery Profile readiness \u2192 Load cross-pollinator inbox.';
  });
 }
-var api={buildGalleryTraitProposal:buildGalleryTraitProposal,wire:wire};
+var api={buildGalleryTraitProposal:buildGalleryTraitProposal,foundTraits:foundTraits,mergeInbox:mergeInbox,wire:wire};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.AnansiCrossPollinator=api;
 if(typeof document!=='undefined'){
