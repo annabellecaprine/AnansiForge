@@ -442,19 +442,43 @@
     
     const charName = activeCard.name || 'Unnamed';
 
-    // If a cover image file is present, extract it as a data URL and save it
-    if (fileBlob instanceof Blob) {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
+    // Cover: save the card's embedded cover first (legacy behaviour), then
+    // display by resolution — Gallery reference -> embedded -> none. A
+    // Gallery filesystem path shows as a labelled placeholder.
+    (async () => {
+      if (fileBlob instanceof Blob) {
         try {
-          await window.ForgeDB.saveCover(charName, e.target.result);
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(fileBlob);
+          });
+          await window.ForgeDB.saveCover(charName, dataUrl);
           console.log(`Saved original card cover artwork for lineage: "${charName}"`);
         } catch (err) {
           console.error('Failed to save cover artwork:', err);
         }
-      };
-      reader.readAsDataURL(fileBlob);
-    }
+      }
+      const img = document.getElementById('breakout-cover-image');
+      const note = document.getElementById('breakout-cover-note');
+      if (!img || !note || !window.ForgeDB?.resolveCover) return;
+      try {
+        const resolution = await window.ForgeDB.resolveCover(charName);
+        if (resolution && resolution.displaySrc && resolution.kind !== 'none') {
+          img.src = resolution.displaySrc;
+          img.alt = resolution.label;
+          img.title = resolution.label;
+          img.style.display = 'block';
+          note.textContent = '🖼️ ' + resolution.label;
+        } else {
+          img.style.display = 'none';
+          note.textContent = 'No cover for "' + charName + '".';
+        }
+      } catch (err) {
+        note.textContent = 'Cover resolution failed: ' + err.message;
+      }
+    })();
 
     // Strip HTML from all card fields if they contain HTML tags (JanitorAI-style cards)
     const fieldsToClean = ['description', 'personality', 'scenario', 'first_mes', 'system_prompt', 'post_history_instructions', 'mes_example'];

@@ -18,8 +18,14 @@
   // Active project ID (if loading/editing an existing project)
   let activeProjectId = null;
 
-  // Active cover image data URL
+  // Active cover image data URL — only ever a data: URL (embedded cover
+  // or a file the user just picked), so PNG export and saveCover never
+  // receive a Gallery path/placeholder by mistake.
   let coverDataUrl = null;
+  // Last Gallery-reference resolution for display: gallery reference ->
+  // legacy embedded cover -> none (see js/cover_references.js). A Gallery
+  // filesystem path resolves to a labelled placeholder, not a loadable src.
+  let coverResolution = null;
 
   // Selected Universe ID for export merge
   let selectedUniverseId = null;
@@ -52,6 +58,7 @@
   // Cover Image DOM
   const coverEmpty = document.getElementById('assembler-cover-empty');
   const coverImage = document.getElementById('assembler-cover-image');
+  const coverNote = document.getElementById('assembler-cover-note');
   const coverFileInput = document.getElementById('assembler-cover-file-input');
 
   // Drawer Elements
@@ -349,6 +356,7 @@
     relationships = [];
     activeProjectId = null;
     coverDataUrl = null;
+    coverResolution = null;
     renderDrawer();
     if (assemblerView.classList.contains('active')) {
       renderAssemblerScreen();
@@ -417,6 +425,7 @@
     const reader = new FileReader();
     reader.onload = async (event) => {
       coverDataUrl = event.target.result;
+      coverResolution = null; // explicit user pick wins over any reference
       updateCoverPreview();
 
       // Auto-save Cover using project ID as key
@@ -428,15 +437,37 @@
     reader.readAsDataURL(file);
   }
 
+  // Apply a ForgeDB.resolveCover result: embedded covers feed coverDataUrl
+  // (PNG export/save); Gallery references display (URL) or placeholder
+  // (filesystem path) and never overwrite the embedded data.
+  function applyCoverResolution(resolution) {
+    coverResolution = resolution || null;
+    // Display follows resolution order; PNG embed keeps using the legacy
+    // embedded copy while it still exists (until verified/trash purge).
+    coverDataUrl = (resolution && resolution.embedded) ? resolution.embedded : null;
+  }
+
   function updateCoverPreview() {
-    if (coverDataUrl) {
+    const displaySrc = coverDataUrl || (coverResolution && coverResolution.displaySrc) || null;
+    if (displaySrc) {
       coverEmpty.style.display = 'none';
-      coverImage.src = coverDataUrl;
+      coverImage.src = displaySrc;
       coverImage.style.display = 'block';
+      coverImage.alt = coverResolution ? coverResolution.label : 'Card cover';
+      coverImage.title = coverResolution ? coverResolution.label : '';
     } else {
       coverEmpty.style.display = 'flex';
       coverImage.style.display = 'none';
       coverImage.src = '';
+    }
+    if (coverNote) {
+      const showNote = coverResolution && coverResolution.kind === 'gallery';
+      coverNote.style.display = showNote ? 'block' : 'none';
+      coverNote.textContent = showNote
+        ? '🖼️ ' + coverResolution.label + (coverResolution.placeholder
+          ? ' — PNG export will use the default grid unless you pick an image.'
+          : '')
+        : '';
     }
   }
 
@@ -487,6 +518,7 @@
 
   async function openAssemblerScreen(projectId = null) {
     coverDataUrl = null; // Reset state
+    coverResolution = null;
     contentOverrides = {}; // Reset overrides
 
     if (projectId && typeof projectId === 'string') {
@@ -501,11 +533,8 @@
         assembledDelphiResult = project.assembledDelphi || null;
         projNameInput.value = project.name;
 
-        // Fetch cover from library under project ID
-        const savedCover = await window.ForgeDB.getCover(project.id);
-        if (savedCover) {
-          coverDataUrl = savedCover;
-        }
+        // Resolve cover under project ID: Gallery reference -> embedded -> none
+        applyCoverResolution(await window.ForgeDB.resolveCover(project.id));
 
         await renderAssemblerScreen();
         updateCoverPreview();
@@ -545,12 +574,11 @@
 
     projNameInput.value = characterNames.length > 0 ? characterNames.join(' & ') : 'New Assembled Bot';
 
-    // Auto-fetch original cover artwork if saved under matched lineage
+    // Auto-resolve original cover artwork under matched lineage:
+    // Gallery reference -> embedded -> none.
     if (matchedLineage) {
-      const lineageCover = await window.ForgeDB.getCover(matchedLineage);
-      if (lineageCover) {
-        coverDataUrl = lineageCover;
-      }
+      const resolution = await window.ForgeDB.resolveCover(matchedLineage);
+      if (resolution && resolution.kind !== 'none') applyCoverResolution(resolution);
     }
 
     await renderAssemblerScreen();
@@ -1842,6 +1870,7 @@
 
     activeProjectId = null;
     coverDataUrl = null;
+    coverResolution = null;
     contentOverrides = {};
     relationships = [];
 

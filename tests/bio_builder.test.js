@@ -1013,7 +1013,7 @@ test('bio themes: Assistant catalog proposal op + wiring', () => {
 
   const db = fs.readFileSync(path.join(__dirname, '..', 'js', 'db.js'), 'utf8');
   for (const frag of ["'bio_themes'", 'getAllBioThemes', 'saveBioTheme', 'deleteBioTheme',
-    'bioThemes,', "'bio_themes']", "'bioThemes']", 'DB_VERSION = 15']) {
+    'bioThemes,', "'bio_themes']", "'bioThemes']", 'DB_VERSION = 16']) {
     assert.ok(db.includes(frag), 'db wiring: ' + frag);
   }
   const tab = fs.readFileSync(path.join(__dirname, '..', 'js', 'bio_builder', 'bio_builder_tab.js'), 'utf8');

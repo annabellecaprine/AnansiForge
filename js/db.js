@@ -1,7 +1,7 @@
 /**
  * db.js - IndexedDB wrapper for Anansi Forge.
  * 
- * Database: "anansi-forge" v15
+ * Database: "anansi-forge" v16
  * Stores:
  *   - "vault_components" (keyPath: "id")
  *   - "projects" (keyPath: "id")
@@ -10,7 +10,7 @@
 
 (() => {
   const DB_NAME = 'anansi-forge';
-  const DB_VERSION = 15;
+  const DB_VERSION = 16;
 
   // --- Overhaul go-live baseline (1.8) ---
   // Bradley sets OVERHAUL_GO_LIVE_ISO to the ISO timestamp of the moment
@@ -285,6 +285,15 @@
           const btStore = db.createObjectStore('bio_themes', { keyPath: 'id' });
           btStore.createIndex('name', 'name', { unique: false });
           btStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+
+        // 16. Cover References (v16) — Gallery cover references imported
+        // from references.json, keyed by Forge coverId. Deliberately a
+        // separate store from "covers": references are tiny text records,
+        // embedded covers are base64 images, and purge deletes from
+        // "covers" only after a reference here hash-verifies.
+        if (!db.objectStoreNames.contains('cover_refs')) {
+          db.createObjectStore('cover_refs', { keyPath: 'coverId' });
         }
 
         // 11. Universes & Genres Store
@@ -770,6 +779,122 @@
     const tx = db.transaction('covers', 'readwrite');
     const store = tx.objectStore('covers');
     return promisify(store.delete(id));
+  }
+
+  async function getAllCovers() {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('covers')) return [];
+    const tx = db.transaction('covers', 'readonly');
+    return promisify(tx.objectStore('covers').getAll());
+  }
+
+  // --- Cover References (Gallery) ---
+  // Stored apart from embedded covers; see js/cover_references.js for the
+  // validation/matching/purge rules. Records are canonical reference
+  // objects keyed by coverId.
+
+  async function getCoverReference(coverId) {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('cover_refs')) return null;
+    const tx = db.transaction('cover_refs', 'readonly');
+    return (await promisify(tx.objectStore('cover_refs').get(coverId))) || null;
+  }
+
+  async function getAllCoverReferences() {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('cover_refs')) return [];
+    const tx = db.transaction('cover_refs', 'readonly');
+    return promisify(tx.objectStore('cover_refs').getAll());
+  }
+
+  async function saveCoverReferences(references) {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('cover_refs')) {
+      throw new Error('cover_refs store is missing — close other Forge tabs and reload to finish the database upgrade.');
+    }
+    const records = (references || []).filter(r => r && typeof r.coverId === 'string' && r.coverId);
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('cover_refs', 'readwrite');
+      const store = tx.objectStore('cover_refs');
+      records.forEach(rec => store.put(rec));
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    markVaultDirty();
+    return records.length;
+  }
+
+  // Delete embedded covers for the given coverIds ONLY where a stored
+  // reference with a Gallery target exists. Hash verification happens in
+  // the caller immediately before (app.js via CoverReferences); this
+  // re-check is defence in depth so no caller can purge an unreferenced
+  // cover through this path. Returns { deleted, skipped }.
+  async function purgeEmbeddedCovers(coverIds) {
+    const db = dbInstance || await initDB();
+    const refs = await getAllCoverReferences();
+    const refById = new Map(refs.map(r => [r.coverId, r]));
+    const deletable = [];
+    const skipped = [];
+    for (const id of coverIds || []) {
+      const ref = refById.get(id);
+      if (ref && (ref.galleryAssetId || ref.path) && ref.sha256) deletable.push(id);
+      else skipped.push(id);
+    }
+    if (deletable.length) {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('covers', 'readwrite');
+        const store = tx.objectStore('covers');
+        deletable.forEach(id => store.delete(id));
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+      markVaultDirty();
+    }
+    return { deleted: deletable, skipped };
+  }
+
+  // TRASH purge — deliberately separate from purgeEmbeddedCovers above.
+  // No reference or hash requirement: these are covers Bradley judged
+  // trash. Deletes the embedded cover AND any stored reference for the
+  // same coverId in one transaction, so no dangling reference survives
+  // pointing at a deleted cover. The typed PURGE TRASH confirm and the
+  // full-backup gate live in the UI (app.js); this is the storage half.
+  // Returns { deleted, referencesRemoved }.
+  async function trashPurgeEmbeddedCovers(coverIds) {
+    const db = dbInstance || await initDB();
+    const ids = [...new Set((coverIds || []).filter(id => typeof id === 'string' && id))];
+    if (!ids.length) return { deleted: [], referencesRemoved: [] };
+    const refs = await getAllCoverReferences();
+    const refIds = new Set(refs.map(r => r.coverId));
+    const referencesRemoved = ids.filter(id => refIds.has(id));
+    const stores = db.objectStoreNames.contains('cover_refs') ? ['covers', 'cover_refs'] : ['covers'];
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, 'readwrite');
+      const coverStore = tx.objectStore('covers');
+      ids.forEach(id => coverStore.delete(id));
+      if (stores.includes('cover_refs')) {
+        const refStore = tx.objectStore('cover_refs');
+        referencesRemoved.forEach(id => refStore.delete(id));
+      }
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    markVaultDirty();
+    return { deleted: ids, referencesRemoved };
+  }
+
+  // Gallery reference -> legacy embedded cover -> none.
+  // Returns the CoverReferences.resolveCover shape; falls back to the
+  // embedded cover alone if the pure module failed to load.
+  async function resolveCover(coverId) {
+    const [reference, embedded] = await Promise.all([
+      getCoverReference(coverId).catch(() => null),
+      getCover(coverId).catch(() => null),
+    ]);
+    if (window.CoverReferences) return window.CoverReferences.resolveCover(reference, embedded);
+    return embedded
+      ? { kind: 'embedded', src: embedded, displaySrc: embedded, placeholder: false, reference, label: 'Embedded cover' }
+      : { kind: 'none', src: null, displaySrc: null, placeholder: true, reference, label: 'No cover' };
   }
 
   // --- User Personas ---
@@ -1533,9 +1658,12 @@
 
   // --- Vault Backup / Restore ---
 
-  // options: { includeCovers = true, includeActivityLog = true, versionCap = 0 }
-  //   includeCovers: set false to skip the covers store (base64 images — the
-  //     dominant export size driver, and presentation-only data).
+  // options: { includeCovers = false, includeActivityLog = true, versionCap = 0 }
+  //   includeCovers: SLIM BY DEFAULT — embedded covers (base64 images, the
+  //     dominant export size driver, presentation-only) are excluded unless
+  //     the caller explicitly opts into a full export with
+  //     includeCovers: true. Cover references are tiny text and always
+  //     included, so a slim backup still knows where every cover lives.
   //   includeActivityLog: set false to skip the diagnostic activity log.
   //   versionCap: max component_versions kept per component (0 = no cap).
   //     Note the DB itself already prunes to 10 per component on save.
@@ -1543,7 +1671,7 @@
   // importVault() accepts slim exports with no format bump.
   async function exportVault(options = {}) {
     const {
-      includeCovers = true,
+      includeCovers = false,
       includeActivityLog = true,
       versionCap = 0,
     } = options;
@@ -1554,6 +1682,7 @@
     const trackerRecords = await getAllTrackerRecords();
     const bioBuilderRecords = await getAllBioBuilderRecords();
     const bioThemes = await getAllBioThemes();
+    const coverReferences = await getAllCoverReferences();
 
     let component_versions = [];
     let activity_log = [];
@@ -1603,6 +1732,7 @@
       component_versions,
       activity_log,
       covers,
+      coverReferences,
       universes
     };
   }
@@ -1628,6 +1758,7 @@
     push('trackerRecords', 'Tracker records', await getAllTrackerRecords());
     push('bioBuilderRecords', 'Bio builder records', await getAllBioBuilderRecords());
     push('bioThemes', 'Bio Themes', await getAllBioThemes());
+    push('coverReferences', 'Cover references', await getAllCoverReferences());
     push('universes', 'Universes', await getAllUniverses());
     try {
       const db = dbInstance || await initDB();
@@ -1745,10 +1876,40 @@
       }
     }
 
+    // Cover references: keyed by coverId, upserted. Validated through the
+    // same normalizer as the references.json import when available, so a
+    // hand-edited backup cannot smuggle in an unsafe path or bad hash.
+    let importedCoverReferences = 0;
+    if (Array.isArray(bundle.coverReferences) && db.objectStoreNames.contains('cover_refs')) {
+      const safe = [];
+      for (const rec of bundle.coverReferences) {
+        if (window.CoverReferences) {
+          const { reference, error } = window.CoverReferences.normalizeReference(rec);
+          if (error || window.CoverReferences.isDanglingReference(reference)) { skipped++; continue; }
+          safe.push(reference);
+        } else if (rec && typeof rec.coverId === 'string' && rec.coverId && !/[<>"']/.test(rec.coverId)) {
+          safe.push(rec);
+        } else {
+          skipped++;
+        }
+      }
+      if (safe.length) {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('cover_refs', 'readwrite');
+          const store = tx.objectStore('cover_refs');
+          safe.forEach(rec => store.put(rec));
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+        imported += safe.length;
+        importedCoverReferences = safe.length;
+      }
+    }
+
     markVaultDirty();
     // NOTE: no atomic rollback across stores — a failure part-way leaves
     // earlier stores imported. Deliberately out of scope for this fix.
-    return { imported, skipped, skippedSections, droppedOrphanBioRecords };
+    return { imported, skipped, skippedSections, droppedOrphanBioRecords, importedCoverReferences };
   }
 
 
@@ -1821,6 +1982,13 @@
     getCover,
     saveCover,
     deleteCover,
+    getAllCovers,
+    getCoverReference,
+    getAllCoverReferences,
+    saveCoverReferences,
+    purgeEmbeddedCovers,
+    trashPurgeEmbeddedCovers,
+    resolveCover,
     getAllPersonas,
     getPersona,
     savePersona,

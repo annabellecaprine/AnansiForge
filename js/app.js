@@ -1654,9 +1654,9 @@
         const s = byKey[key];
         return s ? ` — ${formatBytes(s.bytes)} (${(s.items || 0).toLocaleString()} items)` : '';
       };
-      const optRow = (key, label, note) => `
+      const optRow = (key, label, note, checked = true) => `
         <label style="display:flex;align-items:flex-start;gap:10px;padding:8px 0;cursor:pointer;font-size:.9rem;">
-          <input type="checkbox" data-opt="${key}" checked style="margin-top:3px;">
+          <input type="checkbox" data-opt="${key}" ${checked ? 'checked' : ''} style="margin-top:3px;">
           <span><strong>${label}</strong><span style="color:var(--text-secondary);">${sizeNote(key)}</span><br>
           <span style="color:var(--text-secondary);font-size:.8rem;">${note}</span></span>
         </label>`;
@@ -1665,9 +1665,9 @@
       <div class="omni-backdrop"></div>
       <div class="omni-panel" style="max-width: 520px; padding: 24px; text-align: left;">
         <h3 style="margin-top:0;margin-bottom:6px;font-size:1.1rem;">💾 Export Vault Backup</h3>
-        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">Choose what to include. Components, projects, personas, universes and tracker records are always included.</p>
+        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">Slim by default (no embedded covers). Components, projects, personas, universes, tracker records and cover references are always included.</p>
         <div>
-          ${optRow('covers', 'Covers', 'Base64 images — usually the dominant file size. Presentation only; safe to exclude.')}
+          ${optRow('covers', 'Embedded covers (full export)', 'Base64 images — usually the dominant file size. Slim is the default: cover references are always included, so Gallery still knows where every cover lives. Tick only for a full, self-contained backup.', false)}
           ${optRow('activity_log', 'Activity log', 'Diagnostic log. Not needed to restore production state.')}
           <label style="display:flex;align-items:center;gap:10px;padding:8px 0;font-size:.9rem;">
             <span><strong>Max versions per component</strong>${sizeNote('component_versions')}<br>
@@ -1721,9 +1721,15 @@
     return json.length;
   }
 
-  async function handleExportVault({ showDialog = true } = {}) {
+  async function handleExportVault({ showDialog = true, options: presetOptions = null } = {}) {
     try {
-      let options = { includeCovers: true, includeActivityLog: true, versionCap: 0 };
+      // Slim default (includeCovers: false). A full export is always an
+      // explicit choice — dialog checkbox or presetOptions from a caller
+      // that needs a self-contained rollback (restore / purge gates).
+      let options = window.CoverReferences
+        ? { ...window.CoverReferences.DEFAULT_EXPORT_OPTIONS }
+        : { includeCovers: false, includeActivityLog: true, versionCap: 0 };
+      if (presetOptions) options = { ...options, ...presetOptions };
       if (showDialog) {
         const sections = await window.ForgeDB.getExportSectionSizes();
         const chosen = await showExportOptionsDialog(sections);
@@ -1762,7 +1768,9 @@
       });
 
       if (wantBackup) {
-        await handleExportVault({ showDialog: false });
+        // Explicit FULL backup: this is the rollback for the restore, so it
+        // must be self-contained even though slim is the export default.
+        await handleExportVault({ showDialog: false, options: { includeCovers: true } });
       }
 
       const confirmProceed = await showConfirmModal({
@@ -1785,6 +1793,333 @@
     } catch (err) {
       console.error(err);
       showToast('Restore failed: ' + err.message, 'error');
+    }
+  }
+
+  // --- Cover References (Gallery) ---
+  // Import references.json emitted by Gallery's cover steal, preview the
+  // match/hash state, store references apart from embedded covers, and
+  // purge embedded covers only where a stored reference hash-verifies.
+  // Both writes are typed-confirm gates (IMPORT / PURGE); purge also
+  // requires a full backup download in this dialog session first.
+
+  const COVER_REFS_STATUS_KEY = 'anansi_cover_references_status';
+
+  function readCoverRefsStatus() {
+    try { return JSON.parse(localStorage.getItem(COVER_REFS_STATUS_KEY) || 'null'); }
+    catch (e) { return null; }
+  }
+  function writeCoverRefsStatus(patch) {
+    try {
+      const next = { ...(readCoverRefsStatus() || {}), ...patch };
+      localStorage.setItem(COVER_REFS_STATUS_KEY, JSON.stringify(next));
+      return next;
+    } catch (e) { return patch; }
+  }
+
+  async function showCoverReferencesDialog() {
+    const CR = window.CoverReferences;
+    if (!CR || !window.ForgeDB?.getAllCoverReferences) {
+      showToast('Cover references module failed to load — reload Forge and try again.', 'error');
+      return;
+    }
+    const overlay = document.createElement('div');
+    overlay.className = 'omni-overlay';
+    overlay.style.zIndex = '10000';
+    overlay.innerHTML = `
+      <div class="omni-backdrop"></div>
+      <div class="omni-panel" style="max-width: 640px; padding: 24px; text-align: left; max-height: 88vh; overflow: auto;">
+        <h3 style="margin-top:0;margin-bottom:6px;font-size:1.1rem;">🖼️ Cover References (Gallery)</h3>
+        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">
+          Gallery holds the cover images; Forge keeps a small reference per cover
+          (asset id, path, SHA-256). Covers resolve Gallery reference → embedded
+          cover → none. Embedded covers are only purged where a reference
+          hash-verifies against them.</p>
+        <p id="cover-refs-status" style="margin:0 0 14px;font-size:.85rem;">Loading status…</p>
+
+        <h4 style="margin:0 0 6px;">1 · Import references.json</h4>
+        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">
+          Preview first — nothing is written until you type IMPORT.</p>
+        <input type="file" id="cover-refs-file" accept=".json,application/json" style="display:none;">
+        <button id="cover-refs-pick" class="btn btn-secondary" style="padding:8px 16px;">Choose references.json…</button>
+        <div id="cover-refs-preview" style="margin-top:10px;font-size:.9rem;"></div>
+        <div id="cover-refs-import-gate" style="display:none;margin-top:10px;">
+          <label style="font-size:.85rem;">Type <strong>IMPORT</strong> to store these references
+            (embedded covers are not touched):
+            <input type="text" id="cover-refs-import-word" class="mc-modal-input" autocomplete="off"
+              style="display:block;margin-top:6px;width:200px;" placeholder="IMPORT">
+          </label>
+          <button id="cover-refs-import-btn" class="btn btn-primary" style="padding:8px 16px;margin-top:8px;" disabled>Import references</button>
+        </div>
+
+        <h4 style="margin:20px 0 6px;">2 · Backup gate (both purge modes)</h4>
+        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">
+          ⚠️ Download a <strong>full</strong> backup (embedded covers included) before any
+          purge — it is the rollback. Both purges below stay locked until that
+          download happens in this dialog.</p>
+        <button id="cover-refs-backup-btn" class="btn btn-secondary" style="padding:8px 16px;">Download full backup first</button>
+
+        <h4 style="margin:20px 0 6px;">3 · Verified-reference purge</h4>
+        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">
+          Deletes only embedded covers whose stored Gallery reference hash-verifies
+          against them. The safe, automatic set.</p>
+        <div id="cover-refs-purge-preview" style="font-size:.9rem;">Loading purge preview…</div>
+        <div style="margin-top:10px;">
+          <label style="font-size:.85rem;">Type <strong>PURGE</strong> to delete only the verified embedded covers above:
+            <input type="text" id="cover-refs-purge-word" class="mc-modal-input" autocomplete="off"
+              style="display:block;margin-top:6px;width:200px;" placeholder="PURGE" disabled>
+          </label>
+          <button id="cover-refs-purge-btn" class="btn btn-primary" style="padding:8px 16px;margin-top:8px;" disabled>Purge verified covers</button>
+        </div>
+
+        <h4 style="margin:24px 0 6px;">4 · 🗑️ Trash purge (judged trash, no reference needed)</h4>
+        <p style="margin:0 0 8px;font-size:.85rem;color:var(--text-secondary);">
+          Separate from the verified purge above: for covers you have judged trash,
+          reference or no reference, hash or no hash. Select covers (or all), then
+          type <strong>PURGE TRASH</strong>. Trashing a cover also removes its stored
+          reference, so nothing dangles. This cannot be undone except from the
+          full backup.</p>
+        <div id="cover-refs-trash-preview" style="font-size:.9rem;">Loading embedded covers…</div>
+        <div style="display:flex;gap:10px;margin-top:8px;">
+          <button id="cover-refs-trash-all" class="btn btn-ghost" style="padding:6px 12px;">Select all</button>
+          <button id="cover-refs-trash-none" class="btn btn-ghost" style="padding:6px 12px;">Select none</button>
+          <span id="cover-refs-trash-summary" style="align-self:center;font-size:.85rem;"></span>
+        </div>
+        <div style="margin-top:10px;">
+          <label style="font-size:.85rem;">Type <strong>PURGE TRASH</strong> to permanently delete the selected embedded covers:
+            <input type="text" id="cover-refs-trash-word" class="mc-modal-input" autocomplete="off"
+              style="display:block;margin-top:6px;width:220px;" placeholder="PURGE TRASH" disabled>
+          </label>
+          <button id="cover-refs-trash-btn" class="btn btn-primary" style="padding:8px 16px;margin-top:8px;" disabled>Trash selected covers</button>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px;">
+          <button id="cover-refs-close" class="btn btn-ghost" style="padding:8px 16px;">Close</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const $ = (sel) => overlay.querySelector(sel);
+    const close = () => overlay.remove();
+    $('#cover-refs-close').addEventListener('click', close);
+    overlay.querySelector('.omni-backdrop').addEventListener('click', close);
+
+    let pendingPreview = null;
+    let backupDownloaded = false;
+    let trashPlan = null;
+
+    async function refreshStatusAndPurge() {
+      const [refs, covers] = await Promise.all([
+        window.ForgeDB.getAllCoverReferences(),
+        window.ForgeDB.getAllCovers(),
+      ]);
+      $('#cover-refs-status').textContent =
+        '📍 ' + CR.statusText(readCoverRefsStatus(), refs.length, covers.length);
+      const plan = await CR.buildPurgePlan(refs, covers);
+      $('#cover-refs-purge-preview').innerHTML = CR.renderPurgePlanHtml(plan);
+      trashPlan = CR.buildTrashPurgePlan(covers, refs);
+      renderTrashList();
+      return plan;
+    }
+
+    function selectedTrashIds() {
+      return [...overlay.querySelectorAll('[data-trash-cover]:checked')].map(el => el.getAttribute('data-trash-cover'));
+    }
+    function updateTrashGate() {
+      if (!trashPlan) return;
+      const sel = CR.trashSelectionSummary(trashPlan, selectedTrashIds());
+      $('#cover-refs-trash-summary').textContent = sel.count
+        ? `${sel.count} selected · ≈ ${formatBytes(sel.bytes)} · ${sel.referencesRemoved} reference(s) will also be removed`
+        : 'none selected';
+      $('#cover-refs-trash-btn').disabled = !(
+        backupDownloaded && sel.count > 0 &&
+        $('#cover-refs-trash-word').value.trim() === 'PURGE TRASH');
+    }
+    function renderTrashList() {
+      const box = $('#cover-refs-trash-preview');
+      if (!trashPlan || trashPlan.total === 0) {
+        box.innerHTML = '<p>No embedded covers in Forge — nothing to trash.</p>';
+        updateTrashGate();
+        return;
+      }
+      const rows = trashPlan.rows.map(r => `
+        <label style="display:flex;align-items:flex-start;gap:8px;padding:4px 0;cursor:pointer;font-size:.85rem;">
+          <input type="checkbox" data-trash-cover="${escapeHTML(r.coverId)}" style="margin-top:3px;">
+          <span><strong>${escapeHTML(r.ownerName || r.coverId)}</strong>
+          <span style="color:var(--text-secondary);">— ${escapeHTML(formatBytes(r.bytes))}${r.hasReference ? ' · has Gallery reference (removed too)' : ' · no reference'}</span></span>
+        </label>`).join('');
+      box.innerHTML = `<p style="margin:0 0 6px;">${trashPlan.total} embedded cover(s), ≈ ${escapeHTML(formatBytes(trashPlan.totalBytes))} total, ${trashPlan.withReference} with a stored reference.</p>`
+        + `<div style="max-height:240px;overflow:auto;">${rows}</div>`;
+      box.querySelectorAll('[data-trash-cover]').forEach(cb => cb.addEventListener('change', updateTrashGate));
+      updateTrashGate();
+    }
+    $('#cover-refs-trash-all').addEventListener('click', () => {
+      overlay.querySelectorAll('[data-trash-cover]').forEach(cb => { cb.checked = true; });
+      updateTrashGate();
+    });
+    $('#cover-refs-trash-none').addEventListener('click', () => {
+      overlay.querySelectorAll('[data-trash-cover]').forEach(cb => { cb.checked = false; });
+      updateTrashGate();
+    });
+    $('#cover-refs-trash-word').addEventListener('input', updateTrashGate);
+    $('#cover-refs-trash-btn').addEventListener('click', async () => {
+      if (!backupDownloaded || $('#cover-refs-trash-word').value.trim() !== 'PURGE TRASH') return;
+      const ids = selectedTrashIds();
+      if (!ids.length) return;
+      try {
+        // Fresh byte accounting from current state, then the trash delete
+        // (embedded cover + its reference, no dangling leftovers).
+        const [refs, covers] = await Promise.all([
+          window.ForgeDB.getAllCoverReferences(),
+          window.ForgeDB.getAllCovers(),
+        ]);
+        const fresh = CR.trashSelectionSummary(CR.buildTrashPurgePlan(covers, refs), ids);
+        const result = await window.ForgeDB.trashPurgeEmbeddedCovers(fresh.coverIds);
+        writeCoverRefsStatus({
+          lastTrashPurgeAt: new Date().toISOString(),
+          lastTrashPurgeCount: result.deleted.length,
+          lastTrashPurgeBytes: fresh.bytes,
+          lastTrashPurgeRefsRemoved: result.referencesRemoved.length,
+        });
+        showToast(
+          `🗑️ Trash-purged ${result.deleted.length} embedded cover(s), ≈ ${formatBytes(fresh.bytes)} freed` +
+          (result.referencesRemoved.length ? `, ${result.referencesRemoved.length} reference(s) removed.` : '.'),
+          'success');
+        $('#cover-refs-trash-word').value = '';
+        await refreshStatusAndPurge();
+      } catch (err) {
+        console.error(err);
+        showToast('Trash purge failed: ' + err.message, 'error');
+      }
+    });
+
+    $('#cover-refs-pick').addEventListener('click', () => {
+      const input = $('#cover-refs-file');
+      input.value = '';
+      input.click();
+    });
+
+    $('#cover-refs-file').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      pendingPreview = null;
+      $('#cover-refs-import-gate').style.display = 'none';
+      try {
+        if (file.size > 5 * 1024 * 1024) {
+          throw new Error(`References file exceeds the 5 MB limit (${formatBytes(file.size)}). References are small text records — is this the right file?`);
+        }
+        const parsed = CR.parseReferencesFile(await file.text());
+        if (!parsed.ok) {
+          $('#cover-refs-preview').innerHTML =
+            '<p style="color:var(--danger, #f87171);">⛔ ' + parsed.errors.map(escapeHTML).join('<br>⛔ ') + '</p>';
+          return;
+        }
+        const [projects, components, covers, existingRefs] = await Promise.all([
+          window.ForgeDB.getAllProjects(),
+          window.ForgeDB.getAllComponents(),
+          window.ForgeDB.getAllCovers(),
+          window.ForgeDB.getAllCoverReferences(),
+        ]);
+        pendingPreview = await CR.buildPreview(parsed.references, { projects, components, covers, existingRefs });
+        const warnings = parsed.warnings.length
+          ? '<p style="color:var(--text-secondary);font-size:.85rem;">⚠️ ' + parsed.warnings.map(escapeHTML).join('<br>⚠️ ') + '</p>'
+          : '';
+        $('#cover-refs-preview').innerHTML = warnings + CR.renderPreviewHtml(pendingPreview);
+        $('#cover-refs-import-word').value = '';
+        $('#cover-refs-import-btn').disabled = true;
+        $('#cover-refs-import-gate').style.display = 'block';
+      } catch (err) {
+        console.error(err);
+        $('#cover-refs-preview').innerHTML =
+          '<p style="color:var(--danger, #f87171);">⛔ ' + escapeHTML(String(err.message || err)) + '</p>';
+      }
+    });
+
+    $('#cover-refs-import-word').addEventListener('input', (e) => {
+      $('#cover-refs-import-btn').disabled = !(pendingPreview && e.target.value.trim() === 'IMPORT');
+    });
+
+    $('#cover-refs-import-btn').addEventListener('click', async () => {
+      if (!pendingPreview || $('#cover-refs-import-word').value.trim() !== 'IMPORT') return;
+      try {
+        const toStore = CR.importableReferences(pendingPreview);
+        const stored = await window.ForgeDB.saveCoverReferences(toStore);
+        writeCoverRefsStatus({
+          lastImportAt: new Date().toISOString(),
+          lastImportCount: stored,
+          lastImportSummary: CR.previewSummaryText(pendingPreview.summary),
+        });
+        showToast(`Cover references imported — ${stored} stored. Embedded covers untouched.`, 'success');
+        pendingPreview = null;
+        $('#cover-refs-import-gate').style.display = 'none';
+        $('#cover-refs-preview').innerHTML =
+          '<p>✅ Imported. Status and purge preview below are refreshed.</p>';
+        await refreshStatusAndPurge();
+      } catch (err) {
+        console.error(err);
+        showToast('Reference import failed: ' + err.message, 'error');
+      }
+    });
+
+    $('#cover-refs-backup-btn').addEventListener('click', async () => {
+      // Explicit FULL export — the purge rollback. Only unlock PURGE after
+      // the download actually ran.
+      await handleExportVault({ showDialog: false, options: { includeCovers: true } });
+      backupDownloaded = true;
+      $('#cover-refs-purge-word').disabled = false;
+      $('#cover-refs-trash-word').disabled = false;
+      updateTrashGate();
+      $('#cover-refs-backup-btn').textContent = '✅ Full backup downloaded';
+      showToast('Full backup downloaded — both purge gates unlocked (PURGE / PURGE TRASH).', 'success');
+    });
+
+    $('#cover-refs-purge-word').addEventListener('input', (e) => {
+      $('#cover-refs-purge-btn').disabled = !(backupDownloaded && e.target.value.trim() === 'PURGE');
+    });
+
+    $('#cover-refs-purge-btn').addEventListener('click', async () => {
+      if (!backupDownloaded || $('#cover-refs-purge-word').value.trim() !== 'PURGE') return;
+      try {
+        // Recompute from fresh state at purge time — eligibility is never
+        // taken from a stale preview.
+        const [refs, covers] = await Promise.all([
+          window.ForgeDB.getAllCoverReferences(),
+          window.ForgeDB.getAllCovers(),
+        ]);
+        const plan = await CR.buildPurgePlan(refs, covers);
+        if (plan.eligible.length === 0) {
+          showToast('Nothing purge-eligible — no embedded cover hash-verifies against a stored reference.', 'info');
+          await refreshStatusAndPurge();
+          return;
+        }
+        const result = await window.ForgeDB.purgeEmbeddedCovers(plan.eligible.map(r => r.coverId));
+        const freed = plan.eligible
+          .filter(r => result.deleted.includes(r.coverId))
+          .reduce((n, r) => n + r.bytes, 0);
+        writeCoverRefsStatus({
+          lastPurgeAt: new Date().toISOString(),
+          lastPurgeCount: result.deleted.length,
+          lastPurgeBytes: freed,
+        });
+        showToast(
+          `Purged ${result.deleted.length} verified embedded cover(s), ≈ ${formatBytes(freed)} freed.` +
+          (result.skipped.length ? ` ${result.skipped.length} skipped (no stored Gallery reference).` : ''),
+          'success');
+        $('#cover-refs-purge-word').value = '';
+        $('#cover-refs-purge-btn').disabled = true;
+        await refreshStatusAndPurge();
+      } catch (err) {
+        console.error(err);
+        showToast('Purge failed: ' + err.message, 'error');
+      }
+    });
+
+    try {
+      await refreshStatusAndPurge();
+    } catch (err) {
+      console.error(err);
+      $('#cover-refs-status').textContent = '⛔ Could not read cover references: ' + err.message;
+      $('#cover-refs-purge-preview').textContent = '';
+      $('#cover-refs-trash-preview').textContent = '';
     }
   }
 
@@ -2486,6 +2821,7 @@
     vaultRestoreInput.addEventListener('change', (e) => {
       if (e.target.files[0]) handleRestoreVault(e.target.files[0]);
     });
+    document.getElementById('btn-cover-references')?.addEventListener('click', showCoverReferencesDialog);
 
     // API Test Connection
     document.getElementById('btn-test-api').addEventListener('click', testApiConnection);
