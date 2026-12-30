@@ -324,7 +324,7 @@
       if (comp) {
         if (comp.category === 'character') mappings[id] = 'personality';
         else if (comp.category === 'companion') mappings[id] = 'personality';
-        else if (comp.category === 'organization') mappings[id] = 'personality';
+        else if (['organization','institution','ensemble'].includes(comp.category)) mappings[id] = 'personality';
         else if (comp.category === 'scenario') mappings[id] = 'scenario';
         else if (comp.category === 'bio') mappings[id] = 'description';
         else if (comp.category === 'initial_message') mappings[id] = 'first_mes';

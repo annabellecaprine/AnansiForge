@@ -38,7 +38,7 @@
     const PRIORITY_ORDER = { P1: 0, P2: 1, P3: 2, P4: 3, null: 4 };
     const CATEGORY_LABELS = {
         character: 'Characters', scenario: 'Scenarios', bio: 'Bios',
-        initial_message: 'Initial Messages', organization: 'Organizations', companion: 'Companions'
+        initial_message: 'Initial Messages', organization: 'Organizations', institution: 'Institutions / Locations', ensemble: 'Ensembles', companion: 'Companions'
     };
 
     const RELEASE_SOURCES = {

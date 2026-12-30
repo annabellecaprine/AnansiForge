@@ -322,7 +322,7 @@ PART 2 — a concise markdown analysis:
       snap += `[BIO]\n${comp.content || ''}\n\n`;
     } else if (comp.category === 'initial_message') {
       snap += `[INITIAL MESSAGE]\n${comp.content || ''}\n\n`;
-    } else if (comp.category === 'organization') {
+    } else if (['organization','institution','ensemble'].includes(comp.category)) {
       snap += `[ORGANIZATION]\n${comp.content || ''}\n\n`;
     } else if (comp.category === 'companion') {
       snap += `[COMPANION]\n${comp.content || ''}\n\n`;
@@ -1992,7 +1992,7 @@ Do not include thinking, reasoning, or markdown. Output ONLY this JSON block:
         const tokens = Math.max(1, Math.ceil(fullText.length / 4));
         activeComponents.push({
           comp,
-          mappedField: mappedField || (comp.category === 'organization' ? 'organization' : 'personality'),
+          mappedField: mappedField || (['organization','institution','ensemble'].includes(comp.category) ? 'organization' : 'personality'),
           fullText,
           tokens,
           priority: categoryPriority[comp.category] || 6

@@ -52,7 +52,7 @@
         ${window.ForgeDB?.isOverhaulAudited && !window.ForgeDB.isOverhaulAudited(comp) ? '<span class="mc-migration-badge" title="Not yet updated since the overhaul — open and save to mark it audited">🕐</span>' : ''}
         ${depCount > 0 ? `<span class="mc-dep-badge" title="Used in ${depCount} project${depCount > 1 ? 's' : ''}">📦 ${depCount}</span>` : ''}
         ${(() => {
-          const isAuditable = comp.category === 'character' || comp.category === 'scenario' || comp.category === 'organization';
+          const isAuditable = comp.category === 'character' || comp.category === 'scenario' || ['organization','institution','ensemble'].includes(comp.category);
           if (!isAuditable && !comp.delphi?.verdict) return '';
           const v = comp.delphi?.verdict;
           const fmCodes = Array.isArray(comp.delphi?.failureModes) ? comp.delphi.failureModes : [];
@@ -79,7 +79,7 @@
         })()}
       </td>
       <td>${S.universeSelectBadge(tracker.universe, comp.id, 'vault')}</td>
-      <td>${comp.category === 'character' || comp.category === 'organization' ? S.roleSelectBadge(tracker.role, comp.id, 'vault') : '—'}</td>
+      <td>${comp.category === 'character' || ['organization','institution','ensemble'].includes(comp.category) ? S.roleSelectBadge(tracker.role, comp.id, 'vault') : '—'}</td>
       <td class="mc-cell-project">
         <span class="mc-editable" data-field="project" data-id="${comp.id}" data-store="vault" title="Click to edit">${esc(tracker.project || '—')}</span>
       </td>
@@ -97,7 +97,7 @@
         <button class="mc-action-btn" data-vault-id="${comp.id}" title="Open in Vault">✏️</button>
         ${comp.category === 'bio' ? `<button class="mc-action-btn mc-open-bio-builder" data-id="${comp.id}" title="Open in Bio Builder">🧩</button>` : ''}
         ${comp.category === 'character' ? `<button class="mc-action-btn mc-open-interview" data-char-id="${comp.id}" data-name="${esc(comp.name)}" title="Character Voice Rapid Interview Tester">🎙️</button>` : ''}
-        ${comp.category === 'character' || comp.category === 'scenario' || comp.category === 'organization' ? `<button class="mc-action-btn mc-open-delphi" data-id="${comp.id}" title="Diagnose with Delphi">🔮</button>` : ''}
+        ${comp.category === 'character' || comp.category === 'scenario' || ['organization','institution','ensemble'].includes(comp.category) ? `<button class="mc-action-btn mc-open-delphi" data-id="${comp.id}" title="Diagnose with Delphi">🔮</button>` : ''}
       </td>
     </tr>`;
   }

@@ -685,7 +685,9 @@
       scenario: { label: '🎭 Scenarios', items: [] },
       bio: { label: '📋 Bios', items: [] },
       initial_message: { label: '💬 Initial Messages', items: [] },
-      organization: { label: '🏢 Organizations', items: [] }
+      organization: { label: '🏢 Organizations', items: [] },
+      institution: { label: '🏛 Institutions / Locations', items: [] },
+      ensemble: { label: '👥 Ensembles', items: [] }
     };
 
     comps.forEach(c => {
@@ -1200,7 +1202,7 @@
     const scenarios = linkedComps.filter(c => c.category === 'scenario');
     const bios = linkedComps.filter(c => c.category === 'bio');
     const initMsgs = linkedComps.filter(c => c.category === 'initial_message');
-    const orgs = linkedComps.filter(c => c.category === 'organization');
+    const orgs = linkedComps.filter(c => ['organization','institution','ensemble'].includes(c.category));
 
     const releases = S.state.allTrackerRecords.filter(r =>
       r.assetType === 'release' && r.status !== 'Archived' && (r.sourceStoryId === story.id || (story.releaseIds || []).includes(r.id))
