@@ -946,18 +946,20 @@
               </div>
             </div>
 
-            <div class="assembler-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span id="lorebook-receipt-status" aria-live="polite" style="flex:1;min-width:260px;">📚 Lorebook receipt: unknown legacy — no export receipt recorded yet.</span>
-              <button id="btn-copy-lorebook-note" class="btn btn-secondary btn-sm" disabled>Copy Lorebook Note</button>
-              <button id="btn-mark-lorebook-applied" class="btn btn-secondary btn-sm" disabled>Mark Applied on JanitorAI</button>
-            </div>
-
-            <div class="assembler-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span id="bot-receipt-status" aria-live="polite" style="flex:1;min-width:280px;">🤖 Bot receipt: Project only — no frozen Bot snapshot yet.</span>
-              <button id="btn-freeze-bot" class="btn btn-secondary btn-sm">Freeze Bot Snapshot</button>
-              <button id="btn-keep-bot-stored" class="btn btn-secondary btn-sm" disabled>Keep Stored</button>
-              <button id="btn-mark-bot-applied" class="btn btn-secondary btn-sm" disabled>Mark Bot Applied</button>
-            </div>
+            <details class="assembler-card" id="assembler-receipts-accordion">
+              <summary style="cursor:pointer;font-weight:700;">🧾 Receipts — Lorebook + Bot</summary>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;">
+                <span id="lorebook-receipt-status" aria-live="polite" style="flex:1;min-width:260px;">📚 Lorebook receipt: unknown legacy — no export receipt recorded yet.</span>
+                <button id="btn-copy-lorebook-note" class="btn btn-secondary btn-sm" disabled>Copy Lorebook Note</button>
+                <button id="btn-mark-lorebook-applied" class="btn btn-secondary btn-sm" disabled>Mark Applied on JanitorAI</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--border-color, rgba(127,127,127,.25));">
+                <span id="bot-receipt-status" aria-live="polite" style="flex:1;min-width:280px;">🤖 Bot receipt: Project only — no frozen Bot snapshot yet.</span>
+                <button id="btn-freeze-bot" class="btn btn-secondary btn-sm">Freeze Bot Snapshot</button>
+                <button id="btn-keep-bot-stored" class="btn btn-secondary btn-sm" disabled>Keep Stored</button>
+                <button id="btn-mark-bot-applied" class="btn btn-secondary btn-sm" disabled>Mark Bot Applied</button>
+              </div>
+            </details>
 
             <!-- Staged components settings mapping -->
             <div class="assembler-card">
