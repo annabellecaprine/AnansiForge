@@ -9,7 +9,7 @@
     return diffs.length?("differs in: "+diffs.join(", ")):"literal duplicate (checked fields identical)";}
   function duplicateGroups(components){
     var byBase={};
-    components.filter(function(c){return c.type==="character"||!c.type;}).forEach(function(c){
+    components.filter(function(c){return c.type==="character";}).forEach(function(c){
       var k=baseName(c.name).toLowerCase();(byBase[k]=byBase[k]||[]).push(c);});
     return Object.keys(byBase).filter(function(k){return byBase[k].length>1;})
       .map(function(k){var g=byBase[k];return{slug:slugify(baseName(g[0].name)),name:baseName(g[0].name),
