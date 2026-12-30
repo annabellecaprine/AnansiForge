@@ -20,5 +20,10 @@
     var n=String(name||"").toLowerCase();
     var loc=["tower","school","hall","yard","farm","lands","conservatory","academy","house","labs","helicarrier","watchtower","club","media","cave","clocktower","krakoa","madripoor","dusthaven","serenity","waverider","kaer morhen","folly"];
     return loc.some(function(k){return n.indexOf(k)>=0;})?"institution":"ensemble";}
-  window.AnansiIdentityRegistry={slugify:slugify,newIdentity:newIdentity,classifyOrg:classifyOrg,baseName:baseName,diffNote:diffNote,duplicateGroups:duplicateGroups};
+  window.AnansiIdentityRegistry={slugify:slugify,newIdentity:newIdentity,classifyOrg:classifyOrg,
+    relationshipBoxes:function(ensembleName,members){
+      var boxes=[];
+      (members||[]).forEach(function(a){(members||[]).forEach(function(b){
+        if(a!==b)boxes.push({ensemble:ensembleName,from:a,to:b,text:"",activation:"archive"});});});
+      return boxes;},baseName:baseName,diffNote:diffNote,duplicateGroups:duplicateGroups};
 })();
