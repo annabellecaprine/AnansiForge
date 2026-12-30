@@ -100,14 +100,23 @@ assert.match(sandbox, /updateProject\(projectId, \{ notes \}\)/);
 assert.doesNotMatch(sandbox, /saveProject\(activeProject\)/);
 assert.ok(index.indexOf('js/project_record.js') < index.indexOf('js/db.js'));
 
-assert.ok((assembler.match(/universeId: selectedUniverseId/g) || []).length >= 6,
+assert.ok((assembler.match(/universeId: selectedUniverseId/g) || []).length >= 5,
   'every Assembler save path carries the selected universe');
-assert.match(assembler, /updateProject\(activeProjectId, \{ universeId: selectedUniverseId \}\)/);
+assert.match(assembler, /selectedUniverseId = e\.target\.value \|\| null;[\s\S]*markProjectDirty\(\);/);
 assert.match(assembler, /selectedUniverseId = story\.universe \|\| null/);
 assert.match(assembler, /detectedUniverses\.size === 1/);
 
-assert.ok((assembler.match(/assembledDelphi: assembledDelphiResult/g) || []).length >= 6,
+assert.ok((assembler.match(/assembledDelphi: assembledDelphiResult/g) || []).length >= 5,
   'every Assembler save path carries Delphi notes, including first Playtest save');
 assert.match(assembler, /updateProject\(activeProjectId, \{\s+assembledDelphi: assembledDelphiResult/);
+
+assert.match(assembler, /btn-assembler-save-project/);
+assert.match(assembler, /btn-assembler-duplicate-project/);
+assert.match(assembler, /async function saveProjectFromAssembler/);
+assert.match(assembler, /componentIds: \[\.\.\.stagedIds\]/);
+assert.match(assembler, /relationships: relationships\.map/);
+assert.doesNotMatch(assembler, /activeProjectId = window\.ForgeDB\.generateId\(\);\s+\}\s+await window\.ForgeDB\.saveCover/);
+assert.match(assembler, /const proj = await saveProjectFromAssembler\(\{ quiet: true \}\);[\s\S]*openNewReleaseForProject/);
+assert.match(assembler, /duplicatedFromProjectId = source\.id/);
 
 console.log('project_record.test.js: all assertions passed');

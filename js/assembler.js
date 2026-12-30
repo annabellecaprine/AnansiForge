@@ -33,6 +33,10 @@
   // Delphi assembled card coherence cache
   let assembledDelphiResult = null;
   let isRunningAssembledDelphi = false;
+  let projectDirty = false;
+  let projectSaving = false;
+  let lastProjectSavedAt = null;
+  let projectEditRevision = 0;
 
   // Tweak Modal elements
   let tweakModalOverlay;
@@ -74,6 +78,102 @@
     { key: 'ignore', label: '❌ Ignore (Do not compile)' }
   ];
 
+  function setProjectSaveStatus(state) {
+    const el = document.getElementById('assembler-save-status');
+    if (!el) return;
+    if (state === 'saving') el.textContent = '● Saving…';
+    else if (state === 'dirty') el.textContent = activeProjectId ? '● Unsaved changes' : '● Unsaved Project';
+    else if (state === 'error') el.textContent = '⚠ Save failed';
+    else {
+      const when = lastProjectSavedAt ? new Date(lastProjectSavedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+      el.textContent = activeProjectId ? `✓ Saved${when ? ' ' + when : ''}` : '○ Not saved yet';
+    }
+  }
+
+  function currentProjectPatch(compiledCard) {
+    const patch = {
+      name: projNameInput.value.trim() || 'New Assembled Bot',
+      componentIds: [...stagedIds],
+      mappings: { ...mappings },
+      relationships: relationships.map(r => ({ ...r })),
+      contentOverrides: { ...contentOverrides },
+      universeId: selectedUniverseId,
+      assembledDelphi: assembledDelphiResult
+    };
+    if (compiledCard !== undefined) patch.compiledCard = compiledCard;
+    return patch;
+  }
+
+  async function saveProjectFromAssembler({ compile = true, quiet = false } = {}) {
+    const name = projNameInput.value.trim();
+    if (!name) {
+      if (window.showToast) window.showToast('Name the Project before saving.', 'error');
+      return null;
+    }
+    if (stagedIds.length === 0) {
+      if (window.showToast) window.showToast('Stage at least one component before saving the Project.', 'error');
+      return null;
+    }
+    const savingRevision = projectEditRevision;
+    projectSaving = true;
+    setProjectSaveStatus('saving');
+    try {
+      const card = compile ? await compileCardData() : undefined;
+      const patch = currentProjectPatch(card);
+      const saved = activeProjectId
+        ? await window.ForgeDB.updateProject(activeProjectId, patch)
+        : await window.ForgeDB.saveProject(patch);
+      activeProjectId = saved.id;
+      projectDirty = projectEditRevision !== savingRevision;
+      lastProjectSavedAt = saved.savedAt || saved.modifiedAt || Date.now();
+      setProjectSaveStatus(projectDirty ? 'dirty' : 'saved');
+      if (projectDirty) autoSaveProjectRecord();
+      if (window.refreshProjectsList) window.refreshProjectsList();
+      if (!quiet && window.showToast) window.showToast(`Project "${saved.name}" saved.`, 'success');
+      return saved;
+    } catch (err) {
+      projectDirty = true;
+      setProjectSaveStatus('error');
+      console.error('Failed to save Project:', err);
+      if (window.showToast) window.showToast('Project save failed: ' + err.message, 'error');
+      return null;
+    } finally {
+      projectSaving = false;
+    }
+  }
+
+  function markProjectDirty() {
+    projectEditRevision += 1;
+    projectDirty = true;
+    setProjectSaveStatus('dirty');
+    if (activeProjectId) autoSaveProjectRecord();
+  }
+
+  async function duplicateProjectFromAssembler() {
+    const source = await saveProjectFromAssembler({ quiet: true });
+    if (!source) return;
+    try {
+      const copy = { ...source };
+      delete copy.id;
+      delete copy.createdAt;
+      delete copy.modifiedAt;
+      delete copy.savedAt;
+      copy.name = `${source.name} (Copy)`;
+      copy.origin = 'duplicate';
+      copy.duplicatedFromProjectId = source.id;
+      copy.assembledDelphi = null;
+      copy.notes = '';
+      const saved = await window.ForgeDB.saveProject(copy);
+      if (coverDataUrl) await window.ForgeDB.saveCover(saved.id, coverDataUrl);
+      await openAssemblerScreen(saved.id);
+      if (window.refreshProjectsList) window.refreshProjectsList();
+      if (window.showToast) window.showToast(`Duplicated as "${saved.name}".`, 'success');
+    } catch (err) {
+      console.error('Failed to duplicate Project:', err);
+      if (window.showToast) window.showToast('Duplicate failed: ' + err.message, 'error');
+    }
+  }
+
   function initAssembler() {
     btnAddRelation.addEventListener('click', addRelationRow);
     document.getElementById('btn-assembler-bio-builder')?.addEventListener('click', async () => {
@@ -85,8 +185,8 @@
           if (typeof showToast === 'function') showToast('Name the project first, or make a new bot in the Bio Builder.', 'error');
           return;
         }
-        const saved = await window.ForgeDB.saveProject({ name, componentIds: [...stagedIds], mappings: { ...mappings }, relationships: [...relationships], contentOverrides: { ...contentOverrides }, universeId: selectedUniverseId, assembledDelphi: assembledDelphiResult });
-        activeProjectId = saved.id;
+        const saved = await saveProjectFromAssembler({ quiet: true });
+        if (!saved) return;
         projectId = saved.id;
       }
       document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -112,6 +212,9 @@
     document.getElementById('btn-assembler-export-lorebook').addEventListener('click', exportAsLorebook);
     document.getElementById('btn-assembler-playtest').addEventListener('click', launchSandbox);
     document.getElementById('btn-assembler-schedule-release')?.addEventListener('click', scheduleReleaseFromAssembler);
+    document.getElementById('btn-assembler-save-project')?.addEventListener('click', () => saveProjectFromAssembler());
+    document.getElementById('btn-assembler-duplicate-project')?.addEventListener('click', duplicateProjectFromAssembler);
+    projNameInput.addEventListener('input', markProjectDirty);
 
     // Sidebar staged count click triggers drawer toggle
     document.getElementById('project-drawer-header').addEventListener('click', toggleDrawer);
@@ -155,14 +258,7 @@
       uniSelect.addEventListener('change', async (e) => {
         selectedUniverseId = e.target.value || null;
         updateTokensEstimate();
-        if (activeProjectId) {
-          try {
-            await window.ForgeDB.updateProject(activeProjectId, { universeId: selectedUniverseId });
-          } catch (err) {
-            console.error('Failed to save Project universe:', err);
-            if (window.showToast) window.showToast('Universe selected, but saving it to the Project failed.', 'error');
-          }
-        }
+        markProjectDirty();
       });
     }
     document.getElementById('btn-assembler-edit-universe')?.addEventListener('click', () => {
@@ -209,7 +305,7 @@
       updateTokensEstimate();
       if (window.showToast) window.showToast('Project tweak saved!', 'success');
 
-      await autoSaveProjectRecord();
+      markProjectDirty();
     });
 
     btnRevertTweak.addEventListener('click', async () => {
@@ -221,7 +317,7 @@
       updateTokensEstimate();
       if (window.showToast) window.showToast('Reverted to default component content.', 'info');
 
-      await autoSaveProjectRecord();
+      markProjectDirty();
     });
 
     btnPromoteTweak.addEventListener('click', async () => {
@@ -285,7 +381,7 @@
           closeTweakModal();
           renderAssemblerScreen();
           updateTokensEstimate();
-          await autoSaveProjectRecord();
+          markProjectDirty();
           if (window.showToast) window.showToast(`Staged "${newComp.name}" in place of the tweak!`, 'success');
         } else {
           closeTweakModal();
@@ -296,23 +392,8 @@
       }
     });
 
-    // Auto-save project name when field loses focus
     projNameInput.addEventListener('blur', async () => {
-      const newName = projNameInput.value.trim();
-      if (!newName || !activeProjectId) return;
-      try {
-        const proj = await window.ForgeDB.getProject(activeProjectId);
-        if (proj && proj.name !== newName) {
-          proj.name = newName;
-          // Also update the compiled card name if present
-          if (proj.compiledCard?.data) proj.compiledCard.data.name = newName;
-          await window.ForgeDB.saveProject(proj);
-          if (window.refreshProjectsList) window.refreshProjectsList();
-          if (window.showToast) window.showToast(`Project renamed to "${newName}"`, 'success');
-        }
-      } catch (err) {
-        console.error('Failed to save project name:', err);
-      }
+      if (activeProjectId && projectDirty) await saveProjectFromAssembler({ quiet: true });
     });
 
     renderDrawer();
@@ -340,6 +421,7 @@
         else mappings[id] = 'personality';
 
         renderDrawer();
+        markProjectDirty();
         if (window.showToast) window.showToast(`Staged "${comp.name}"`, 'success');
       }
     });
@@ -352,6 +434,7 @@
     relationships = relationships.filter(r => r.sourceId !== id && r.targetId !== id);
 
     renderDrawer();
+    markProjectDirty();
     if (assemblerView.classList.contains('active')) {
       renderAssemblerScreen();
     }
@@ -363,8 +446,13 @@
     contentOverrides = {};
     relationships = [];
     activeProjectId = null;
+    assembledDelphiResult = null;
+    selectedUniverseId = null;
+    projectDirty = false;
+    lastProjectSavedAt = null;
     coverDataUrl = null;
     coverResolution = null;
+    setProjectSaveStatus('saved');
     renderDrawer();
     if (assemblerView.classList.contains('active')) {
       renderAssemblerScreen();
@@ -436,11 +524,13 @@
       coverResolution = null; // explicit user pick wins over any reference
       updateCoverPreview();
 
-      // Auto-save Cover using project ID as key
-      if (!activeProjectId) {
-        activeProjectId = window.ForgeDB.generateId();
+      const saved = await saveProjectFromAssembler({ quiet: true });
+      if (!saved) {
+        if (window.showToast) window.showToast('Cover not saved until the Project can be saved.', 'error');
+        return;
       }
-      await window.ForgeDB.saveCover(activeProjectId, coverDataUrl);
+      await window.ForgeDB.saveCover(saved.id, coverDataUrl);
+      if (window.showToast) window.showToast('Cover saved to Project.', 'success');
     };
     reader.readAsDataURL(file);
   }
@@ -502,23 +592,14 @@
   }
 
   let _autoSaveTimer = null;
-  async function autoSaveProjectRecord() {
+  function autoSaveProjectRecord() {
     if (!activeProjectId) return;
-    // Debounce: coalesce rapid calls (mapping changes, tweak saves) into one write per 400ms
     clearTimeout(_autoSaveTimer);
     _autoSaveTimer = setTimeout(async () => {
-      try {
-        const card = await compileCardData();
-        await window.ForgeDB.updateProject(activeProjectId, {
-          contentOverrides: { ...contentOverrides },
-          universeId: selectedUniverseId,
-          assembledDelphi: assembledDelphiResult,
-          compiledCard: card
-        });
-      } catch (err) {
-        console.error('Failed to auto-save project overrides:', err);
-      }
-    }, 400);
+      if (!activeProjectId || !projectDirty) return;
+      if (projectSaving) { autoSaveProjectRecord(); return; }
+      await saveProjectFromAssembler({ quiet: true });
+    }, 600);
   }
 
   // --- Assembler Workspace View ---
@@ -599,7 +680,10 @@
         contentOverrides = { ...(project.contentOverrides || {}) };
         selectedUniverseId = project.universeId || null;
         assembledDelphiResult = project.assembledDelphi || null;
+        projectDirty = false;
+        lastProjectSavedAt = project.savedAt || project.modifiedAt || null;
         projNameInput.value = project.name;
+        setProjectSaveStatus('saved');
 
         // Resolve cover under project ID: Gallery reference -> embedded -> none
         applyCoverResolution(await window.ForgeDB.resolveCover(project.id));
@@ -619,6 +703,9 @@
     // Default open from Bottom Drawer staging
     activeProjectId = null;
     assembledDelphiResult = null;
+    projectDirty = true;
+    lastProjectSavedAt = null;
+    setProjectSaveStatus('dirty');
     if (stagedIds.length === 0) {
       if (typeof showToast === 'function') {
         showToast('Please stage at least 1 component before assembling.', 'info');
@@ -809,6 +896,7 @@
       mapRow.querySelector('select').addEventListener('change', (e) => {
         mappings[id] = e.target.value;
         updateTokensEstimate();
+        markProjectDirty();
       });
 
       mappingsContainer.appendChild(mapRow);
@@ -872,19 +960,23 @@
       row.querySelector('.src-select').addEventListener('change', (e) => {
         rel.sourceId = e.target.value;
         updateTokensEstimate();
+        markProjectDirty();
       });
       row.querySelector('.tgt-select').addEventListener('change', (e) => {
         rel.targetId = e.target.value;
         updateTokensEstimate();
+        markProjectDirty();
       });
       row.querySelector('.relation-text').addEventListener('input', (e) => {
         rel.dynamic = e.target.value;
         updateTokensEstimate();
+        markProjectDirty();
       });
       row.querySelector('.btn-del-rel').addEventListener('click', () => {
         relationships = relationships.filter((_, i) => i !== idx);
         renderRelationships();
         updateTokensEstimate();
+        markProjectDirty();
       });
 
       relationsContainer.appendChild(row);
@@ -895,6 +987,7 @@
     relationships.push({ sourceId: '', targetId: '', dynamic: '' });
     renderRelationships();
     updateTokensEstimate();
+    markProjectDirty();
   }
 
   function getCategoryIcon(cat) {
@@ -1300,6 +1393,9 @@
             assembledDelphi: assembledDelphiResult,
             universeId: selectedUniverseId
           });
+          projectDirty = false;
+          lastProjectSavedAt = Date.now();
+          setProjectSaveStatus('saved');
         } catch (saveErr) {
           console.warn('Could not persist assembledDelphi to project:', saveErr);
           if (window.showToast) window.showToast('Delphi finished, but saving its notes to the Project failed.', 'error');
@@ -1698,29 +1794,12 @@
 
   async function scheduleReleaseFromAssembler() {
     try {
-      if (!activeProjectId) {
-        const card = await compileCardData();
-        const projectRecord = {
-          name: projNameInput.value.trim() || 'New Assembled Bot',
-          componentIds: [...stagedIds],
-          mappings: { ...mappings },
-          relationships: [...relationships],
-          contentOverrides: { ...contentOverrides },
-          universeId: selectedUniverseId,
-          assembledDelphi: assembledDelphiResult,
-          compiledCard: card
-        };
-        const savedProj = await window.ForgeDB.saveProject(projectRecord);
-        activeProjectId = savedProj.id;
-        await linkProjectToTargetRecord(savedProj.id);
-        if (coverDataUrl) {
-          await window.ForgeDB.saveCover(savedProj.id, coverDataUrl);
-        }
-        if (window.refreshProjectsList) window.refreshProjectsList();
-      }
-
-      const proj = await window.ForgeDB.getProject(activeProjectId);
+      const wasUnsaved = !activeProjectId;
+      const proj = await saveProjectFromAssembler({ quiet: true });
       if (!proj) return;
+      if (wasUnsaved) await linkProjectToTargetRecord(proj.id);
+      if (coverDataUrl) await window.ForgeDB.saveCover(proj.id, coverDataUrl);
+      if (window.refreshProjectsList) window.refreshProjectsList();
 
       const btnMC = document.getElementById('btn-mission-control');
       if (btnMC) btnMC.click();
@@ -1975,7 +2054,11 @@
     }
 
     selectedUniverseId = story.universe || null;
+    assembledDelphiResult = null;
+    projectDirty = true;
+    lastProjectSavedAt = null;
     projNameInput.value = story.name || 'New Story Project';
+    setProjectSaveStatus('dirty');
 
     await populateLinkTargets();
     const linkSelect = document.getElementById('assembler-link-target');
@@ -2020,6 +2103,8 @@
     createFromSelection: createFromSelection,
     mappingForCategory: mappingForCategory,
     getActiveProjectId: () => activeProjectId,
+    save: saveProjectFromAssembler,
+    duplicate: duplicateProjectFromAssembler,
     orderComponentsForProject: orderComponentsForProject
   };
 })();

@@ -888,6 +888,9 @@
           </button>
           <h2>Assemble Project</h2>
           <div class="view-header-actions">
+            <span id="assembler-save-status" aria-live="polite" style="align-self:center;font-size:0.82rem;color:var(--text-muted);">○ Not saved yet</span>
+            <button id="btn-assembler-save-project" class="btn btn-primary" title="Save this Project without exporting a bot">💾 Save Project</button>
+            <button id="btn-assembler-duplicate-project" class="btn btn-secondary" title="Create an explicit copy with a new Project ID">⧉ Duplicate</button>
             <button id="btn-assembler-bio-builder" class="btn btn-secondary" title="Build this bot’s JanitorAI bio from blocks">🧩 Bio Builder</button>
             <button id="btn-assembler-schedule-release" class="btn btn-accent"
               title="Schedule release in Mission Control Launch Pad">🚀 Schedule Release</button>
@@ -1345,7 +1348,7 @@
 
   <!-- UI CONTROLLERS -->
   <script src="js/parlor.js?v=17.3"></script>
-  <script src="js/assembler.js?v=20.2.3"></script>
+  <script src="js/assembler.js?v=20.2.4"></script>
   <script src="js/sandbox.js?v=17.3"></script>
   <!-- MISSION CONTROL SUB-MODULES -->
   <script src="js/mission_control/mc_state.js?v=20.1.2"></script>
