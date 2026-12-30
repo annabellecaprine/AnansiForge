@@ -10,7 +10,7 @@
 
 (() => {
   const DB_NAME = 'anansi-forge';
-  const DB_VERSION = 18;
+  const DB_VERSION = 19;
 
   // --- Overhaul go-live baseline (1.8) ---
   // Bradley sets OVERHAUL_GO_LIVE_ISO to the ISO timestamp of the moment
@@ -302,8 +302,19 @@
         // duplicates untouched, no auto-merge ever.
         // v18: identities keyed by UUID (slug human-readable, may repeat
         // across exact-name duplicates until reviewed).
-        if (db.objectStoreNames.contains('identities')) db.deleteObjectStore('identities');
-        db.createObjectStore('identities', { keyPath: 'uuid' });
+        if (!db.objectStoreNames.contains('identities')) {
+          db.createObjectStore('identities', { keyPath: 'uuid' });
+        }
+
+        // 19. Project Receipts — proof of exports/freezes/tests without
+        // duplicating exported bodies (lorebook payloads, later Bot cards
+        // use their own snapshot rules). Receipts are evidence/canon.
+        if (!db.objectStoreNames.contains('project_receipts')) {
+          const receiptStore = db.createObjectStore('project_receipts', { keyPath: 'id' });
+          receiptStore.createIndex('projectId', 'projectId', { unique: false });
+          receiptStore.createIndex('kind', 'kind', { unique: false });
+          receiptStore.createIndex('exportedAt', 'exportedAt', { unique: false });
+        }
 
         // 11. Universes & Genres Store
         if (!db.objectStoreNames.contains('universes')) {
@@ -534,6 +545,7 @@
     const storeNames = ['projects'];
     if (db.objectStoreNames.contains('bio_builder_records')) storeNames.push('bio_builder_records');
     if (db.objectStoreNames.contains('bio_assistant_sessions')) storeNames.push('bio_assistant_sessions');
+    if (db.objectStoreNames.contains('project_receipts')) storeNames.push('project_receipts');
     const tx = db.transaction(storeNames, 'readwrite');
     tx.objectStore('projects').delete(id);
     if (storeNames.includes('bio_builder_records')) tx.objectStore('bio_builder_records').delete(id);
@@ -545,10 +557,56 @@
         if (cursor) { cursor.delete(); cursor.continue(); }
       };
     }
+    if (storeNames.includes('project_receipts')) {
+      const idx = tx.objectStore('project_receipts').index('projectId');
+      const cursorReq = idx.openCursor(IDBKeyRange.only(id));
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (cursor) { cursor.delete(); cursor.continue(); }
+      };
+    }
     return new Promise((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+  }
+
+  // --- Project Receipts ---
+  async function saveProjectReceipt(receipt) {
+    if (!receipt || !receipt.projectId || !receipt.kind) throw new Error('Project receipt needs projectId and kind.');
+    markVaultDirty();
+    const db = dbInstance || await initDB();
+    const now = new Date().toISOString();
+    const toSave = { ...receipt, id: receipt.id || generateId(), createdAt: receipt.createdAt || now, updatedAt: now };
+    const tx = db.transaction('project_receipts', 'readwrite');
+    await promisify(tx.objectStore('project_receipts').put(toSave));
+    return toSave;
+  }
+
+  async function getProjectReceipts(projectId, kind = null) {
+    const db = dbInstance || await initDB();
+    if (!db.objectStoreNames.contains('project_receipts')) return [];
+    const tx = db.transaction('project_receipts', 'readonly');
+    const rows = projectId
+      ? await promisify(tx.objectStore('project_receipts').index('projectId').getAll(projectId))
+      : await promisify(tx.objectStore('project_receipts').getAll());
+    return (rows || [])
+      .filter(r => !kind || r.kind === kind)
+      .sort((a, b) => String(b.exportedAt || b.createdAt || '').localeCompare(String(a.exportedAt || a.createdAt || '')));
+  }
+
+  async function getAllProjectReceipts() { return getProjectReceipts(null); }
+
+  async function updateProjectReceipt(id, patch) {
+    const db = dbInstance || await initDB();
+    const tx = db.transaction('project_receipts', 'readwrite');
+    const store = tx.objectStore('project_receipts');
+    const existing = await promisify(store.get(id));
+    if (!existing) throw new Error(`Project receipt not found: ${id}`);
+    const toSave = { ...existing, ...(patch || {}), id, updatedAt: new Date().toISOString() };
+    await promisify(store.put(toSave));
+    markVaultDirty();
+    return toSave;
   }
 
   // --- Bio Builder Records ---
@@ -1749,6 +1807,7 @@
     const bioBuilderRecords = await getAllBioBuilderRecords();
     const bioThemes = await getAllBioThemes();
     const coverReferences = await getAllCoverReferences();
+    const projectReceipts = await getAllProjectReceipts();
 
     let component_versions = [];
     let activity_log = [];
@@ -1834,6 +1893,7 @@
           activity_log: activity_log.length,
           covers: covers.length,
           coverReferences: coverReferences.length,
+          projectReceipts: projectReceipts.length,
           universes: universes.length,
         },
         versionHistory: versionCounts,
@@ -1856,6 +1916,7 @@
       activity_log,
       covers,
       coverReferences,
+      projectReceipts,
       universes
     };
     return { bundle, historySidecar, compiledCardsSidecar, options: normalized };
@@ -1989,6 +2050,7 @@
     push('bioBuilderRecords', 'Bio builder records', await getAllBioBuilderRecords());
     push('bioThemes', 'Bio Themes', await getAllBioThemes());
     push('coverReferences', 'Cover references', await getAllCoverReferences());
+    push('projectReceipts', 'Project receipts', await getAllProjectReceipts());
     push('universes', 'Universes', await getAllUniverses());
     try {
       const db = dbInstance || await initDB();
@@ -2026,8 +2088,8 @@
     }
     const db = dbInstance || await initDB();
 
-    const stores = ['vault_components', 'projects', 'personas', 'tracker_records', 'component_versions', 'activity_log', 'covers', 'universes', 'bio_themes'];
-    const keys = ['components', 'projects', 'personas', 'trackerRecords', 'component_versions', 'activity_log', 'covers', 'universes', 'bioThemes'];
+    const stores = ['vault_components', 'projects', 'personas', 'tracker_records', 'component_versions', 'activity_log', 'covers', 'universes', 'bio_themes', 'project_receipts'];
+    const keys = ['components', 'projects', 'personas', 'trackerRecords', 'component_versions', 'activity_log', 'covers', 'universes', 'bioThemes', 'projectReceipts'];
 
     let imported = 0;
     let skipped = 0;
@@ -2231,6 +2293,10 @@
     saveProject,
     updateProject,
     deleteProject,
+    saveProjectReceipt,
+    getProjectReceipts,
+    getAllProjectReceipts,
+    updateProjectReceipt,
     getBioBuilderRecord,
     getAllBioBuilderRecords,
     saveBioBuilderRecord,

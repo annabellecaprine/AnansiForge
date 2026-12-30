@@ -946,6 +946,12 @@
               </div>
             </div>
 
+            <div class="assembler-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span id="lorebook-receipt-status" aria-live="polite" style="flex:1;min-width:260px;">📚 Lorebook receipt: unknown legacy — no export receipt recorded yet.</span>
+              <button id="btn-copy-lorebook-note" class="btn btn-secondary btn-sm" disabled>Copy Lorebook Note</button>
+              <button id="btn-mark-lorebook-applied" class="btn btn-secondary btn-sm" disabled>Mark Applied on JanitorAI</button>
+            </div>
+
             <!-- Staged components settings mapping -->
             <div class="assembler-card">
               <h3>Field Compilation Mapping</h3>
@@ -1335,7 +1341,8 @@
   <script src="js/cross_pollinator.js?v=2"></script>
   <script src="js/stub_carryover.js?v=2"></script>
   <script src="js/project_record.js?v=1"></script>
-  <script src="js/db.js?v=18.4"></script>
+  <script src="js/lorebook_receipts.js?v=1.0"></script>
+  <script src="js/db.js?v=19.0"></script>
   <script src="js/modals/confirm_modal.js?v=17.0"></script>
   <script src="js/png-handler.js?v=19.6"></script>
   <script src="js/breakout.js?v=17.1"></script>
@@ -1348,7 +1355,7 @@
 
   <!-- UI CONTROLLERS -->
   <script src="js/parlor.js?v=17.3"></script>
-  <script src="js/assembler.js?v=20.2.5"></script>
+  <script src="js/assembler.js?v=20.3.0"></script>
   <script src="js/sandbox.js?v=17.3"></script>
   <!-- MISSION CONTROL SUB-MODULES -->
   <script src="js/mission_control/mc_state.js?v=20.1.2"></script>

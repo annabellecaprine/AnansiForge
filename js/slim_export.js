@@ -79,6 +79,7 @@
     'trackerRecords[].metricSnapshots': 'evidence (classification only; rollup/sidecar later)',
     bioBuilderRecords: 'canon',
     bioThemes: 'canon',
+    projectReceipts: 'evidence (export/freeze receipts; bodies not duplicated)',
     personas: 'canon',
     universes: 'canon',
     coverReferences: 'canon (references; images are physical files)',
