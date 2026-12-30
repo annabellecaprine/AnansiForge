@@ -119,4 +119,13 @@ assert.doesNotMatch(assembler, /activeProjectId = window\.ForgeDB\.generateId\(\
 assert.match(assembler, /const proj = await saveProjectFromAssembler\(\{ quiet: true \}\);[\s\S]*openNewReleaseForProject/);
 assert.match(assembler, /duplicatedFromProjectId = source\.id/);
 
+assert.match(assembler, /originStoryId: selectedLinkTarget\.startsWith\('story:'\)/);
+assert.match(assembler, /linkedReleaseId: selectedLinkTarget\.startsWith\('release:'\)/);
+assert.match(assembler, /syncProjectLinkTarget\(saved\.id, previousLinkTarget\)/);
+assert.match(assembler, /select\.value = selectedLinkTarget/);
+assert.match(assembler, /Draft Project created for/);
+assert.match(assembler, /ensembleRefs: \[\]/);
+assert.match(assembler, /castMode: 'baked'/);
+assert.match(assembler, /deliberateExclusions: \[\]/);
+
 console.log('project_record.test.js: all assertions passed');

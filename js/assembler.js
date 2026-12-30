@@ -37,6 +37,10 @@
   let projectSaving = false;
   let lastProjectSavedAt = null;
   let projectEditRevision = 0;
+  let selectedLinkTarget = '';
+  let projectEnsembleRefs = [];
+  let projectCastMode = 'baked';
+  let projectDeliberateExclusions = [];
 
   // Tweak Modal elements
   let tweakModalOverlay;
@@ -98,10 +102,37 @@
       relationships: relationships.map(r => ({ ...r })),
       contentOverrides: { ...contentOverrides },
       universeId: selectedUniverseId,
-      assembledDelphi: assembledDelphiResult
+      assembledDelphi: assembledDelphiResult,
+      originStoryId: selectedLinkTarget.startsWith('story:') ? selectedLinkTarget.slice(6) : null,
+      linkedReleaseId: selectedLinkTarget.startsWith('release:') ? selectedLinkTarget.slice(8) : null,
+      ensembleRefs: [...projectEnsembleRefs],
+      castMode: projectCastMode,
+      deliberateExclusions: [...projectDeliberateExclusions]
     };
     if (compiledCard !== undefined) patch.compiledCard = compiledCard;
     return patch;
+  }
+
+  async function syncProjectLinkTarget(projectId, previousTarget = '') {
+    await window.ForgeDB.updateProject(projectId, {
+      originStoryId: selectedLinkTarget.startsWith('story:') ? selectedLinkTarget.slice(6) : null,
+      linkedReleaseId: selectedLinkTarget.startsWith('release:') ? selectedLinkTarget.slice(8) : null
+    });
+    const targets = new Set([previousTarget, selectedLinkTarget].filter(Boolean));
+    for (const target of targets) {
+      const [type, id] = target.split(':');
+      const rec = await window.ForgeDB.getTrackerRecord(id);
+      if (!rec) continue;
+      if (target === selectedLinkTarget) {
+        if (rec.projectId !== projectId) {
+          rec.projectId = projectId;
+          await window.ForgeDB.saveTrackerRecord(rec);
+        }
+      } else if (rec.projectId === projectId) {
+        rec.projectId = null;
+        await window.ForgeDB.saveTrackerRecord(rec);
+      }
+    }
   }
 
   async function saveProjectFromAssembler({ compile = true, quiet = false } = {}) {
@@ -115,6 +146,12 @@
       return null;
     }
     const savingRevision = projectEditRevision;
+    let previousLinkTarget = '';
+    if (activeProjectId) {
+      const existing = await window.ForgeDB.getProject(activeProjectId);
+      if (existing?.originStoryId) previousLinkTarget = `story:${existing.originStoryId}`;
+      else if (existing?.linkedReleaseId) previousLinkTarget = `release:${existing.linkedReleaseId}`;
+    }
     projectSaving = true;
     setProjectSaveStatus('saving');
     try {
@@ -124,6 +161,7 @@
         ? await window.ForgeDB.updateProject(activeProjectId, patch)
         : await window.ForgeDB.saveProject(patch);
       activeProjectId = saved.id;
+      await syncProjectLinkTarget(saved.id, previousLinkTarget);
       projectDirty = projectEditRevision !== savingRevision;
       lastProjectSavedAt = saved.savedAt || saved.modifiedAt || Date.now();
       setProjectSaveStatus(projectDirty ? 'dirty' : 'saved');
@@ -163,6 +201,8 @@
       copy.duplicatedFromProjectId = source.id;
       copy.assembledDelphi = null;
       copy.notes = '';
+      copy.originStoryId = null;
+      copy.linkedReleaseId = null;
       const saved = await window.ForgeDB.saveProject(copy);
       if (coverDataUrl) await window.ForgeDB.saveCover(saved.id, coverDataUrl);
       await openAssemblerScreen(saved.id);
@@ -215,6 +255,7 @@
     document.getElementById('btn-assembler-save-project')?.addEventListener('click', () => saveProjectFromAssembler());
     document.getElementById('btn-assembler-duplicate-project')?.addEventListener('click', duplicateProjectFromAssembler);
     projNameInput.addEventListener('input', markProjectDirty);
+    document.getElementById('assembler-link-target')?.addEventListener('change', (e) => { selectedLinkTarget = e.target.value || ''; markProjectDirty(); });
 
     // Sidebar staged count click triggers drawer toggle
     document.getElementById('project-drawer-header').addEventListener('click', toggleDrawer);
@@ -448,6 +489,10 @@
     activeProjectId = null;
     assembledDelphiResult = null;
     selectedUniverseId = null;
+    selectedLinkTarget = '';
+    projectEnsembleRefs = [];
+    projectCastMode = 'baked';
+    projectDeliberateExclusions = [];
     projectDirty = false;
     lastProjectSavedAt = null;
     coverDataUrl = null;
@@ -680,6 +725,14 @@
         contentOverrides = { ...(project.contentOverrides || {}) };
         selectedUniverseId = project.universeId || null;
         assembledDelphiResult = project.assembledDelphi || null;
+        projectEnsembleRefs = [...(project.ensembleRefs || [])];
+        projectCastMode = project.castMode || 'baked';
+        projectDeliberateExclusions = [...(project.deliberateExclusions || [])];
+        selectedLinkTarget = project.originStoryId ? `story:${project.originStoryId}` : (project.linkedReleaseId ? `release:${project.linkedReleaseId}` : '');
+        if (!selectedLinkTarget && window.ForgeDB.getAllTrackerRecords) {
+          const linked = (await window.ForgeDB.getAllTrackerRecords()).find(r => r.projectId === project.id && ['story','release'].includes(r.assetType));
+          if (linked) selectedLinkTarget = `${linked.assetType}:${linked.id}`;
+        }
         projectDirty = false;
         lastProjectSavedAt = project.savedAt || project.modifiedAt || null;
         projNameInput.value = project.name;
@@ -703,6 +756,10 @@
     // Default open from Bottom Drawer staging
     activeProjectId = null;
     assembledDelphiResult = null;
+    selectedLinkTarget = '';
+    projectEnsembleRefs = [];
+    projectCastMode = 'baked';
+    projectDeliberateExclusions = [];
     projectDirty = true;
     lastProjectSavedAt = null;
     setProjectSaveStatus('dirty');
@@ -765,22 +822,14 @@
         html += '</optgroup>';
       }
       select.innerHTML = html;
+      select.value = selectedLinkTarget || '';
     } catch (e) { console.error('Failed to populate Assembler link targets:', e); }
   }
 
   async function linkProjectToTargetRecord(projectId) {
     const select = document.getElementById('assembler-link-target');
-    if (!select || !select.value || !projectId) return;
-
-    const [type, id] = select.value.split(':');
-    const rec = await window.ForgeDB.getTrackerRecord(id);
-    if (rec) {
-      rec.projectId = projectId;
-      await window.ForgeDB.saveTrackerRecord(rec);
-      if (typeof showToast === 'function') {
-        showToast(`🔗 Project linked to ${type === 'story' ? 'Story' : 'Release'} "${rec.name}"!`, 'success');
-      }
-    }
+    if (select) selectedLinkTarget = select.value || selectedLinkTarget;
+    await syncProjectLinkTarget(projectId);
   }
 
   async function populateUniverseSelect() {
@@ -2002,7 +2051,12 @@
       mappings: projMappings,
       relationships: [],
       universeId: detectedUniverses.size === 1 ? Array.from(detectedUniverses)[0] : null,
-      origin: 'ad-hoc'
+      origin: 'ad-hoc',
+      originStoryId: null,
+      linkedReleaseId: null,
+      ensembleRefs: [],
+      castMode: 'baked',
+      deliberateExclusions: []
     });
 
     // openAssemblerScreen only deactivates .view elements; Mission Control is
@@ -2055,37 +2109,44 @@
 
     selectedUniverseId = story.universe || null;
     assembledDelphiResult = null;
-    projectDirty = true;
-    lastProjectSavedAt = null;
-    projNameInput.value = story.name || 'New Story Project';
-    setProjectSaveStatus('dirty');
+    selectedLinkTarget = `story:${story.id}`;
+    projectEnsembleRefs = [];
+    projectCastMode = 'baked';
+    projectDeliberateExclusions = [];
 
-    await populateLinkTargets();
-    const linkSelect = document.getElementById('assembler-link-target');
-    if (linkSelect) {
-      linkSelect.value = `story:${story.id}`;
-    }
-
-    await renderAssemblerScreen();
-    updateCoverPreview();
-    renderDrawer();
+    const record = await window.ForgeDB.saveProject({
+      name: story.name || 'New Story Project',
+      componentIds: [...stagedIds],
+      mappings: { ...mappings },
+      relationships: [],
+      contentOverrides: {},
+      universeId: selectedUniverseId,
+      assembledDelphi: null,
+      origin: 'story',
+      originStoryId: story.id,
+      linkedReleaseId: null,
+      ensembleRefs: [],
+      castMode: 'baked',
+      deliberateExclusions: []
+    });
+    await syncProjectLinkTarget(record.id);
 
     const mcModal = document.getElementById('mc-modal-overlay');
     if (mcModal) mcModal.classList.add('hidden');
-
     const mcView = document.getElementById('mission-control-view');
     if (mcView) mcView.style.display = 'none';
+    const btnMC = document.getElementById('btn-mission-control');
+    if (btnMC) btnMC.classList.remove('active');
 
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    assemblerView.classList.add('active');
+    await openAssemblerScreen(record.id);
+    if (window.refreshProjectsList) window.refreshProjectsList();
 
     if (typeof showToast === 'function') {
-      if (stagedIds.length > 0) {
-        showToast(`Created Project for "${story.name}" with ${stagedIds.length} component(s) staged!`, 'success');
-      } else {
-        showToast(`Opened Project Assembler for Story "${story.name}". No components linked to this story yet.`, 'info');
-      }
+      showToast(stagedIds.length > 0
+        ? `Draft Project created for "${story.name}" with ${stagedIds.length} component(s) staged.`
+        : `Draft Project created for "${story.name}". No components linked to this story yet.`, 'success');
     }
+    return record;
   }
 
   // Expose APIs
