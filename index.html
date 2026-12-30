@@ -946,6 +946,31 @@
               </div>
             </div>
 
+            <!-- Staged components settings mapping -->
+            <div class="assembler-card">
+              <h3>Field Compilation Mapping</h3>
+              <p class="card-desc">Assign how each staged component maps to the final compiled card fields:</p>
+              <div id="assembler-mappings-list">
+                <!-- Dynamically listed components with mapping dropdowns -->
+              </div>
+            </div>
+
+            <!-- Relationships Matrix -->
+            <div class="assembler-card">
+              <h3>Cast Relationships</h3>
+              <p class="card-desc">Define how characters feel or act <em>toward</em> each other. These are appended to
+                the System Instructions so the AI understands the dynamic during roleplay.</p>
+              <div class="relation-explainer">
+                <span>📌 Format: <strong>[Who]</strong> feels/acts this way toward <strong>[Whom]</strong> — e.g.
+                  "rivals but secretly respects", "protective older sister", "in love with, won't admit it"</span>
+              </div>
+              <div id="assembler-relations-list">
+                <!-- Dynamic relationships list -->
+              </div>
+              <button id="btn-assembler-add-relation" class="btn btn-secondary btn-sm" style="margin-top:10px;">+ Add
+                Relationship</button>
+            </div>
+
             <details class="assembler-card" id="assembler-receipts-accordion">
               <summary style="cursor:pointer;font-weight:700;">🧾 Receipts — Lorebook + Bot</summary>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;">
@@ -992,30 +1017,6 @@
               <div id="after-action-history" style="margin-top:10px;"></div>
             </details>
 
-            <!-- Staged components settings mapping -->
-            <div class="assembler-card">
-              <h3>Field Compilation Mapping</h3>
-              <p class="card-desc">Assign how each staged component maps to the final compiled card fields:</p>
-              <div id="assembler-mappings-list">
-                <!-- Dynamically listed components with mapping dropdowns -->
-              </div>
-            </div>
-
-            <!-- Relationships Matrix -->
-            <div class="assembler-card">
-              <h3>Cast Relationships</h3>
-              <p class="card-desc">Define how characters feel or act <em>toward</em> each other. These are appended to
-                the System Instructions so the AI understands the dynamic during roleplay.</p>
-              <div class="relation-explainer">
-                <span>📌 Format: <strong>[Who]</strong> feels/acts this way toward <strong>[Whom]</strong> — e.g.
-                  "rivals but secretly respects", "protective older sister", "in love with, won't admit it"</span>
-              </div>
-              <div id="assembler-relations-list">
-                <!-- Dynamic relationships list -->
-              </div>
-              <button id="btn-assembler-add-relation" class="btn btn-secondary btn-sm" style="margin-top:10px;">+ Add
-                Relationship</button>
-            </div>
           </div>
 
           <div class="assembler-sidebar">
