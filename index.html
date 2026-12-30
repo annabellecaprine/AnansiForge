@@ -961,6 +961,37 @@
               </div>
             </details>
 
+            <details class="assembler-card" id="assembler-after-action-accordion">
+              <summary style="cursor:pointer;font-weight:700;">📝 After-Action — what worked, what could be better</summary>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
+                <label>Environment
+                  <select id="after-action-environment" class="mc-modal-input" style="width:100%;">
+                    <option>Forge playtest</option>
+                    <option>JanitorAI Private</option>
+                    <option>JanitorAI Public</option>
+                    <option>Other</option>
+                  </select>
+                </label>
+                <label>Model <input id="after-action-model" class="mc-modal-input" style="width:100%;" placeholder="JLLM, GLM, local…"></label>
+                <label>What worked well <textarea id="after-action-worked" class="mc-modal-input" rows="2" style="width:100%;"></textarea></label>
+                <label>What could be better <textarea id="after-action-better" class="mc-modal-input" rows="2" style="width:100%;"></textarea></label>
+                <label>Observed performance <textarea id="after-action-performance" class="mc-modal-input" rows="2" style="width:100%;"></textarea></label>
+                <label>Change / next test <textarea id="after-action-next" class="mc-modal-input" rows="2" style="width:100%;"></textarea></label>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:12px;">
+                <label>Friction <select id="after-action-friction" class="mc-modal-input" style="width:100%;"><option value="">—</option><option value="wheelspin">Wheelspin · too little</option><option value="traction">Traction · productive</option><option value="stalling">Stalling · excessive</option></select></label>
+                <label>Momentum <select id="after-action-momentum" class="mc-modal-input" style="width:100%;"><option value="">—</option><option value="stalls">Stalls</option><option value="builds">Builds</option><option value="runs-away">Runs away</option></select></label>
+                <label>Cast <select id="after-action-cast" class="mc-modal-input" style="width:100%;"><option value="">—</option><option value="distinct">Distinct</option><option value="blending">Blending</option><option value="one-voice-dominates">One voice dominates</option></select></label>
+                <label>Lorebook triggers <select id="after-action-lorebook" class="mc-modal-input" style="width:100%;"><option value="">—</option><option value="missed">Missed</option><option value="clean">Clean</option><option value="over-firing">Over-firing</option></select></label>
+                <label>User agency <select id="after-action-agency" class="mc-modal-input" style="width:100%;"><option value="">—</option><option value="respected">Respected</option><option value="crowded">Crowded</option><option value="dictated">Dictated</option></select></label>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;">
+                <button id="btn-save-after-action" class="btn btn-secondary btn-sm">Save After-Action</button>
+                <span id="after-action-status" aria-live="polite" style="flex:1;min-width:260px;">No after-action findings yet.</span>
+              </div>
+              <div id="after-action-history" style="margin-top:10px;"></div>
+            </details>
+
             <!-- Staged components settings mapping -->
             <div class="assembler-card">
               <h3>Field Compilation Mapping</h3>
@@ -1352,6 +1383,7 @@
   <script src="js/project_record.js?v=1"></script>
   <script src="js/lorebook_receipts.js?v=1.0.1"></script>
   <script src="js/bot_receipts.js?v=1.0"></script>
+  <script src="js/after_action.js?v=1.0"></script>
   <script src="js/db.js?v=19.0"></script>
   <script src="js/modals/confirm_modal.js?v=17.0"></script>
   <script src="js/png-handler.js?v=19.6"></script>
@@ -1365,7 +1397,7 @@
 
   <!-- UI CONTROLLERS -->
   <script src="js/parlor.js?v=17.3"></script>
-  <script src="js/assembler.js?v=20.4.0"></script>
+  <script src="js/assembler.js?v=20.5.0"></script>
   <script src="js/sandbox.js?v=17.3"></script>
   <!-- MISSION CONTROL SUB-MODULES -->
   <script src="js/mission_control/mc_state.js?v=20.1.2"></script>

@@ -262,6 +262,7 @@
     document.getElementById('btn-freeze-bot')?.addEventListener('click', freezeBotFromAssembler);
     document.getElementById('btn-keep-bot-stored')?.addEventListener('click', keepBotStored);
     document.getElementById('btn-mark-bot-applied')?.addEventListener('click', markLatestBotApplied);
+    document.getElementById('btn-save-after-action')?.addEventListener('click', saveAfterAction);
     projNameInput.addEventListener('input', markProjectDirty);
     document.getElementById('assembler-link-target')?.addEventListener('change', (e) => { selectedLinkTarget = e.target.value || ''; markProjectDirty(); });
 
@@ -962,6 +963,7 @@
     totalTokensBadge.textContent = `${Math.round(totalLength / 4)} tokens`;
     refreshLorebookReceiptStatus();
     refreshBotReceiptStatus();
+    refreshAfterActionHistory();
     renderRelationships();
     updateTokensEstimate();
   }
@@ -2087,6 +2089,75 @@
     });
     await refreshBotReceiptStatus();
     if (window.showToast) window.showToast(`Bot v${latestBotReceipt.version} marked applied on JanitorAI.`, 'success');
+  }
+
+  async function refreshAfterActionHistory() {
+    const status = document.getElementById('after-action-status');
+    const history = document.getElementById('after-action-history');
+    if (!status || !history) return;
+    if (!activeProjectId) {
+      status.textContent = 'Save the Project first; findings attach to its receipts.';
+      history.innerHTML = '';
+      return;
+    }
+    const notes = await window.ForgeDB.getProjectReceipts(activeProjectId, 'after-action');
+    status.textContent = notes.length ? `${notes.length} after-action finding${notes.length === 1 ? '' : 's'} saved.` : 'No after-action findings yet.';
+    history.innerHTML = notes.slice(0, 3).map(note => {
+      const when = new Date(note.exportedAt || note.createdAt).toLocaleString();
+      return `<div style="padding:8px 0;border-top:1px solid var(--border-color, rgba(127,127,127,.25));"><strong>${escapeHTML(when)} · ${escapeHTML(note.environment || '')}${note.model ? ' · ' + escapeHTML(note.model) : ''}</strong><br>${escapeHTML(window.AfterAction.summarize(note))}${note.nextChange ? '<br>Next: ' + escapeHTML(note.nextChange) : ''}</div>`;
+    }).join('');
+  }
+
+  async function saveAfterAction() {
+    try {
+      const project = await saveProjectFromAssembler({ quiet: true });
+      if (!project) return;
+      const value = id => document.getElementById(id)?.value || '';
+      const note = window.AfterAction.normalize({
+        environment: value('after-action-environment'),
+        model: value('after-action-model'),
+        workedWell: value('after-action-worked'),
+        couldBeBetter: value('after-action-better'),
+        performance: value('after-action-performance'),
+        nextChange: value('after-action-next'),
+        traction: {
+          friction: value('after-action-friction'),
+          momentum: value('after-action-momentum'),
+          cast: value('after-action-cast'),
+          lorebook: value('after-action-lorebook'),
+          agency: value('after-action-agency')
+        }
+      });
+      if (!window.AfterAction.hasFinding(note)) {
+        if (window.showToast) window.showToast('Add at least one finding or Traction pill first.', 'warning');
+        return;
+      }
+      const card = await compileCardData();
+      await window.ForgeDB.saveProjectReceipt({
+        kind: 'after-action',
+        projectId: project.id,
+        projectName: project.name,
+        originStoryId: project.originStoryId || null,
+        linkedReleaseId: project.linkedReleaseId || null,
+        botReceiptId: latestBotReceipt?.id || null,
+        botVersion: latestBotReceipt?.version || null,
+        botCardHash: latestBotReceipt?.cardHash || null,
+        currentCardHash: window.LorebookReceipts.fingerprint(card),
+        lorebookReceiptId: latestLorebookReceipt?.id || null,
+        lorebookPayloadHash: latestLorebookReceipt?.payloadHash || null,
+        exportedAt: new Date().toISOString(),
+        ...note
+      });
+      ['after-action-worked','after-action-better','after-action-performance','after-action-next'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      await refreshAfterActionHistory();
+      if (window.showToast) window.showToast('After-action finding saved.', 'success');
+    } catch (err) {
+      console.error(err);
+      if (window.showToast) window.showToast('After-action save failed: ' + err.message, 'error');
+    }
   }
 
   async function compileLoreBookData() {
