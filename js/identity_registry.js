@@ -16,5 +16,9 @@
         members:g.map(function(c){return{id:c.id,type:(c.category||c.type),name:c.name,diff:diffNote(g[0],c)};})};});}
   function newIdentity(name){return{uuid:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(16).slice(2)),
     slug:slugify(name),type:"character",name:name,representations:[],memberships:[],createdAt:new Date().toISOString()};}
-  window.AnansiIdentityRegistry={slugify:slugify,newIdentity:newIdentity,baseName:baseName,diffNote:diffNote,duplicateGroups:duplicateGroups};
+  function classifyOrg(name){
+    var n=String(name||"").toLowerCase();
+    var loc=["tower","school","hall","yard","farm","lands","conservatory","academy","house","labs","helicarrier","watchtower","club","media","cave","clocktower","krakoa","madripoor","dusthaven","serenity","waverider","kaer morhen","folly"];
+    return loc.some(function(k){return n.indexOf(k)>=0;})?"institution":"ensemble";}
+  window.AnansiIdentityRegistry={slugify:slugify,newIdentity:newIdentity,classifyOrg:classifyOrg,baseName:baseName,diffNote:diffNote,duplicateGroups:duplicateGroups};
 })();

@@ -2970,6 +2970,12 @@
       const glance = existing.slice(0, 30).map(i => '🕸️ ' + i.name + ' [' + i.slug + ']').join('\n');
       if (existing.length && !confirm('🪪 Registry at-a-glance (' + existing.length + ' identities)\n🕸️ = blank profile until Gallery link confirmed\n\n' + glance + (existing.length > 30 ? '\n… +' + (existing.length - 30) + ' more' : '') + '\n\nContinue to duplicate review / create missing?')) return;
       const chars = comps.filter(c => (c.category || c.type) === 'character');
+      const orgs = comps.filter(c => (c.category || c.type) === 'organization');
+      const orgKinds = orgs.map(o => o.name + ' → ' + (o.orgKind || window.AnansiIdentityRegistry.classifyOrg(o.name)));
+      if (orgs.length && confirm('🏛 Orgs split proposal (' + orgs.length + ')\n\n' + orgKinds.join('\n') + '\n\nSave orgKind (institution vs ensemble)? Editable later, nothing deleted.')) {
+        for (const o of orgs) { o.orgKind = o.orgKind || window.AnansiIdentityRegistry.classifyOrg(o.name); await window.ForgeDB.saveComponent(o); }
+        alert('✓ orgKind saved on ' + orgs.length + ' orgs.');
+      }
       if (confirm('🪪 Identity Registry\n\nIdentities: ' + existing.length + ' · Characters: ' + chars.length +
         '\nDuplicate groups (exact name): ' + groups.length + '\n\n' + lines +
         '\n\nCreate missing identity records (slug+UUID, additive, no auto-merge)?')) {
