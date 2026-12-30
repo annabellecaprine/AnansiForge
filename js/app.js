@@ -2961,7 +2961,7 @@
     });
     document.getElementById('btn-cover-references')?.addEventListener('click', showCoverReferencesDialog);
     document.getElementById('btn-identity-registry')?.addEventListener('click', async () => {
-      const comps = await DB.getAllComponents();
+      const comps = await window.ForgeDB.getAllComponents();
       const groups = window.AnansiIdentityRegistry.duplicateGroups(comps);
       const lines = groups.length ? groups.map(g =>
         g.name + '  [' + g.slug + ']\n' + g.members.map(m => '  • ' + m.name + ' — ' + m.diff).join('\n')).join('\n\n')
