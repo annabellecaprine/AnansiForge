@@ -1152,12 +1152,41 @@
     };
 
     try {
-      await window.ForgeDB.saveComponent(record);
+      const saved = await window.ForgeDB.saveComponent(record);
+      // Bind the editor to the saved UUID before closing the stub loop.
+      // If closure bookkeeping fails, saving again updates this component
+      // and retries closure instead of creating a duplicate.
+      editingComponentId = saved.id;
+
       if (pendingStubId) {
-        await window.ForgeDB.deleteTrackerRecord(pendingStubId);
-        pendingStubId = null;
-        pendingStubTracker = null;
-        if (window.MissionControl) await window.MissionControl.loadAll();
+        try {
+          const stub = await window.ForgeDB.getTrackerRecord(pendingStubId);
+          if (stub) {
+            await window.ForgeDB.saveTrackerRecord({
+              ...stub,
+              status: 'Built',
+              promotedToVaultId: saved.id,
+              promotedAt: new Date().toISOString()
+            });
+          }
+
+          const originStoryId = pendingStubTracker?.originStoryId || stub?.originStoryId || null;
+          if (originStoryId) {
+            const story = await window.ForgeDB.getTrackerRecord(originStoryId);
+            if (story?.assetType === 'story') {
+              const linkedVaultIds = Array.from(new Set([...(story.linkedVaultIds || []), saved.id]));
+              await window.ForgeDB.saveTrackerRecord({ ...story, linkedVaultIds });
+            }
+          }
+
+          pendingStubId = null;
+          pendingStubTracker = null;
+          if (window.MissionControl) await window.MissionControl.loadAll();
+        } catch (closureErr) {
+          console.error('Component saved, but stub closure bookkeeping failed:', closureErr);
+          showToast(`Component "${name}" saved, but its stub/story link did not close. Save again to retry.`, 'warning', 0);
+          return;
+        }
       }
       editorIsDirty = false;  // saved — clear dirty flag
       showToast(`Component "${name}" saved!`, 'success');

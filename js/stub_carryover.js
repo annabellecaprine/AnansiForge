@@ -69,7 +69,61 @@
     };
   }
 
-  const api = { stubTask, stubOriginKind, stubOriginLabel, buildStubVaultPrefill };
+  /**
+   * A Story-created stub is a listed Story asset, not a loose note.
+   * Its UUID remains the thread through the transition: open stub ->
+   * Vault object. Retained stub records carry promotedToVaultId; older
+   * builds that deleted the stub can still be reconstructed from the
+   * component tracker's sourceStubId + originStoryId provenance.
+   */
+  function storyStubAssets(records, components, storyId) {
+    const byStubId = new Map();
+    const componentById = new Map((components || []).map(c => [c.id, c]));
+
+    for (const stub of records || []) {
+      if (stub?.assetType !== 'concept_stub' || stub.originStoryId !== storyId) continue;
+      const component = stub.promotedToVaultId ? componentById.get(stub.promotedToVaultId) : null;
+      byStubId.set(stub.id, {
+        id: stub.id,
+        name: stub.name || component?.name || 'Unnamed stub',
+        intendedCategory: stub.intendedCategory || component?.category || 'character',
+        task: stubTask(stub),
+        priority: stub.priority || null,
+        notes: stub.notes || '',
+        status: stub.promotedToVaultId ? 'built' : 'open',
+        promotedToVaultId: stub.promotedToVaultId || null,
+        promotedAt: stub.promotedAt || null,
+        componentName: component?.name || '',
+        componentCategory: component?.category || ''
+      });
+    }
+
+    for (const component of components || []) {
+      const tracker = component?.tracker || {};
+      if (tracker.originStoryId !== storyId || !tracker.sourceStubId) continue;
+      const existing = byStubId.get(tracker.sourceStubId);
+      byStubId.set(tracker.sourceStubId, {
+        id: tracker.sourceStubId,
+        name: existing?.name || component.name || 'Unnamed stub',
+        intendedCategory: existing?.intendedCategory || component.category || 'character',
+        task: existing?.task || tracker.task || tracker.project || '',
+        priority: existing?.priority || tracker.priority || null,
+        notes: existing?.notes || '',
+        status: 'built',
+        promotedToVaultId: component.id,
+        promotedAt: existing?.promotedAt || null,
+        componentName: component.name || '',
+        componentCategory: component.category || ''
+      });
+    }
+
+    return [...byStubId.values()].sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+      return String(a.name).localeCompare(String(b.name));
+    });
+  }
+
+  const api = { stubTask, stubOriginKind, stubOriginLabel, buildStubVaultPrefill, storyStubAssets };
   root.AnansiStubCarryover = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

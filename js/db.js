@@ -1008,6 +1008,7 @@
       rec.originLabel = String(rec.originLabel || '').trim() ||
         (rec.originKind === 'story' ? 'Story' : rec.originKind[0].toUpperCase() + rec.originKind.slice(1));
       rec.originStoryId = rec.originStoryId || null;
+      rec.promotedAt = rec.promotedAt || null;
     }
 
     return rec;
@@ -1156,6 +1157,7 @@
       // stub-specific
       intendedCategory: rec.intendedCategory || 'character',
       promotedToVaultId: rec.promotedToVaultId || null,
+      promotedAt: rec.promotedAt || null,
       task: aType === 'concept_stub' ? String(rec.task || rec.project || '').trim() : (rec.task || ''),
       originKind: aType === 'concept_stub' ? (rec.originKind || 'forge') : (rec.originKind || null),
       originLabel: aType === 'concept_stub' ? (rec.originLabel || '') : (rec.originLabel || ''),

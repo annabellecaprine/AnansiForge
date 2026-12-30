@@ -540,6 +540,20 @@
       else missingIds.push(id);
     });
 
+    const storyStubs = window.AnansiStubCarryover?.storyStubAssets
+      ? window.AnansiStubCarryover.storyStubAssets(S.state.allTrackerRecords, S.state.allComponents, story.id)
+      : [];
+    const openStoryStubs = storyStubs.filter(stub => stub.status === 'open');
+    const builtUnlinkedStubs = storyStubs.filter(stub =>
+      stub.status === 'built' && stub.promotedToVaultId && !linkedIds.includes(stub.promotedToVaultId)
+    );
+    const relatedAssetCount = linkedIds.length + openStoryStubs.length + builtUnlinkedStubs.length;
+    const stubCategoryLabels = {
+      character: 'Character', companion: 'Companion', scenario: 'Scenario', bio: 'Bio',
+      initial_message: 'Initial Message', organization: 'Organization',
+      institution: 'Institution / Location', ensemble: 'Ensemble'
+    };
+
     const chars = linkedComps.filter(c => c.category === 'character');
     const scenarios = linkedComps.filter(c => c.category === 'scenario');
     const bios = linkedComps.filter(c => c.category === 'bio');
@@ -578,7 +592,7 @@
 
       <div class="mc-hub-section">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <h4 class="mc-modal-section-label" style="margin:0;">🔗 Related Vault Assets (${linkedIds.length})</h4>
+          <h4 class="mc-modal-section-label" style="margin:0;">🔗 Related Assets (${relatedAssetCount})</h4>
           <button type="button" class="mc-btn mc-btn-secondary mc-btn-sm mc-open-link-vault-modal" data-story-id="${S.esc(story.id)}">🔗 Manage Linked Vault Assets</button>
         </div>
 
@@ -622,6 +636,19 @@
                 <span>✓ ${S.esc(c.name)}</span>
                 <button class="mc-hub-unlink-asset" data-story-id="${S.esc(story.id)}" data-comp-id="${S.esc(c.id)}" title="Unlink">&times;</button>
               </div>`).join('')}
+          </div>
+          <div class="mc-hub-asset-group">
+            <span class="mc-hub-group-title">💡 Stubs (${storyStubs.length})</span>
+            ${storyStubs.length === 0 ? '<span class="mc-empty-stub">None ordered</span>' : storyStubs.map(stub => {
+              const category = stubCategoryLabels[stub.intendedCategory] || stub.intendedCategory || 'Asset';
+              const task = stub.task ? ` · ${S.esc(stub.task)}` : '';
+              if (stub.status === 'built' && stub.promotedToVaultId) {
+                const builtName = stub.componentName || stub.name;
+                const builtCategory = stubCategoryLabels[stub.componentCategory] || stub.componentCategory || category;
+                return `<button type="button" class="mc-hub-asset-chip" data-vault-id="${S.esc(stub.promotedToVaultId)}" title="Built from stub ${S.esc(stub.id)} — open Vault object" style="width:100%; text-align:left; cursor:pointer; font:inherit;">✓ ${S.esc(builtName)} → Vault ${S.esc(builtCategory)}${task}</button>`;
+              }
+              return `<button type="button" class="mc-hub-asset-chip mc-open-stub-detail" data-stub-id="${S.esc(stub.id)}" title="Open stub ${S.esc(stub.id)}${stub.notes ? ` — ${S.esc(stub.notes)}` : ''}" style="width:100%; text-align:left; cursor:pointer; font:inherit; background:rgba(245,158,11,0.10); border-color:rgba(245,158,11,0.35); color:#fcd34d;">💡 ${S.esc(stub.name)} · ${S.esc(category)}${task} · Open</button>`;
+            }).join('')}
           </div>
         </div>
       </div>
@@ -965,7 +992,8 @@
 
     S.state.editingRecord = null;
     setModalFooterVisible(false);
-    title.textContent = `💡 Concept Stub: ${stub.name}`;
+    const builtComponent = stub.promotedToVaultId ? S.state.compMap.get(stub.promotedToVaultId) : null;
+    title.textContent = stub.promotedToVaultId ? `✅ Built Stub: ${stub.name}` : `💡 Concept Stub: ${stub.name}`;
     body.innerHTML = `
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; font-size:0.9rem;">
         <div><div style="color:var(--text-muted);">Category</div><strong>${S.esc(category)}</strong></div>
@@ -975,14 +1003,17 @@
         <div><div style="color:var(--text-muted);">Tags</div><strong>${S.esc((stub.tags || []).map(t => `#${t}`).join(' ') || '—')}</strong></div>
         <div><div style="color:var(--text-muted);">Origin</div><strong>${S.esc(origin)}</strong></div>
       </div>
+      ${stub.promotedToVaultId ? `<div style="margin-top:14px; padding:10px; border:1px solid rgba(16,185,129,0.35); border-radius:8px; background:rgba(16,185,129,0.10);">✓ Built in Vault${builtComponent ? `: <strong>${S.esc(builtComponent.name)}</strong> (${S.esc(categoryLabels[builtComponent.category] || builtComponent.category)})` : ' — Vault object is missing'}<div style="color:var(--text-muted); font-size:0.78rem; margin-top:4px;">Stub UUID ${S.esc(stub.id)} → Vault UUID ${S.esc(stub.promotedToVaultId)}</div></div>` : ''}
       <div style="margin-top:14px;">
         <div style="color:var(--text-muted); margin-bottom:6px;">Notes</div>
         <div style="background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:10px; white-space:pre-wrap;">${S.esc(stub.notes || 'No notes saved for this stub.')}</div>
       </div>
       <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
-        <button class="mc-btn mc-btn-ghost mc-delete-stub-btn" data-stub-id="${S.esc(stub.id)}">Delete</button>
-        <button class="mc-btn mc-btn-secondary mc-edit-stub" data-stub-id="${S.esc(stub.id)}">Edit</button>
-        <button class="mc-btn mc-btn-primary mc-build-btn" data-stub-id="${S.esc(stub.id)}">🗄️ Build in Vault</button>
+        ${stub.promotedToVaultId
+          ? `<button class="mc-btn mc-btn-primary" data-vault-id="${S.esc(stub.promotedToVaultId)}">🗄️ Open Vault Object</button>`
+          : `<button class="mc-btn mc-btn-ghost mc-delete-stub-btn" data-stub-id="${S.esc(stub.id)}">Delete</button>
+             <button class="mc-btn mc-btn-secondary mc-edit-stub" data-stub-id="${S.esc(stub.id)}">Edit</button>
+             <button class="mc-btn mc-btn-primary mc-build-btn" data-stub-id="${S.esc(stub.id)}">🗄️ Build in Vault</button>`}
       </div>`;
     modal.classList.remove('hidden');
   }

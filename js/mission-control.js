@@ -389,6 +389,7 @@
       const vaultItemBtn = t.closest('[data-vault-id]');
       if (vaultItemBtn) {
         const id = vaultItemBtn.dataset.vaultId;
+        M?.closeModal();
         if (window.ForgeAppBridge && window.ForgeAppBridge.openEditor) {
           window.ForgeAppBridge.openEditor(id);
         } else if (document.getElementById('btn-vault')) {

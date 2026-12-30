@@ -1,7 +1,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { stubTask, stubOriginLabel, buildStubVaultPrefill } = require('../js/stub_carryover.js');
+const { stubTask, stubOriginLabel, buildStubVaultPrefill, storyStubAssets } = require('../js/stub_carryover.js');
 
 const benny = {
   id: 'stub-benny',
@@ -43,6 +43,36 @@ const storyStub = {
 };
 assert.strictEqual(stubOriginLabel(storyStub), 'Story: Sanctum Repairs');
 assert.strictEqual(buildStubVaultPrefill(storyStub)._stubTracker.originStoryId, 'story-1');
+
+const cliffStub = {
+  id: 'stub-cliff', assetType: 'concept_stub', name: 'Cliff Seacord',
+  intendedCategory: 'character', task: 'ExpandedCast', originKind: 'story',
+  originLabel: 'Story: Special Assignment: Flying High', originStoryId: 'story-flying',
+  notes: 'Somebody needs to keep Jenny busy'
+};
+let storyAssets = storyStubAssets([cliffStub], [], 'story-flying');
+assert.strictEqual(storyAssets.length, 1);
+assert.strictEqual(storyAssets[0].status, 'open');
+assert.strictEqual(storyAssets[0].id, 'stub-cliff');
+
+const cliffComponent = {
+  id: 'vault-cliff', name: 'Cliff Seacord', category: 'character',
+  tracker: { originStoryId: 'story-flying', sourceStubId: 'stub-cliff', task: 'ExpandedCast' }
+};
+storyAssets = storyStubAssets(
+  [{ ...cliffStub, promotedToVaultId: 'vault-cliff', status: 'Built' }],
+  [cliffComponent],
+  'story-flying'
+);
+assert.strictEqual(storyAssets.length, 1, 'built stub and component provenance dedupe by stub UUID');
+assert.strictEqual(storyAssets[0].status, 'built');
+assert.strictEqual(storyAssets[0].promotedToVaultId, 'vault-cliff');
+
+// Older build deleted the stub record; component provenance still closes the loop.
+storyAssets = storyStubAssets([], [cliffComponent], 'story-flying');
+assert.strictEqual(storyAssets.length, 1);
+assert.strictEqual(storyAssets[0].id, 'stub-cliff');
+assert.strictEqual(storyAssets[0].status, 'built');
 
 // The wrong promotion path stays removed from the shipped UI/code.
 const root = path.join(__dirname, '..');
