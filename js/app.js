@@ -571,6 +571,12 @@
       if (scenarioFields) scenarioFields.style.display = 'none';
       if (companionFields) companionFields.style.display = 'none';
       if (orgFields) orgFields.style.display = 'grid';
+      const intro = document.getElementById('org-form-intro');
+      if (intro) intro.textContent = category === 'ensemble'
+        ? '👥 Ensemble — team + relationships. Members, one-way relationship boxes (activation: archive by default), collective identity vs individual fit.'
+        : category === 'institution'
+        ? '🏛 Institution / Location — setting, culture, rules, facilities, atmosphere. Gallery art + Composer soundtrack source.'
+        : '🏢 Organization (legacy) — split into Institution or Ensemble when ready.';
     } else {
       if (charFields) charFields.style.display = 'none';
       if (scenarioFields) scenarioFields.style.display = 'none';
