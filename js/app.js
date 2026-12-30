@@ -2970,12 +2970,23 @@
       const comps = await window.ForgeDB.getAllComponents();
       const ens = comps.filter(c => c.category === 'ensemble');
       const inst = comps.filter(c => c.category === 'institution');
-      const chars = comps.filter(c => c.category === 'character');
-      const relChars = chars.filter(c => /relationship/i.test(c.content || ''));
-      alert('👥 Ensembles (' + ens.length + ')\n' + ens.map(c => '• ' + c.name).join('\n') +
-        '\n\n🏛 Institutions (' + inst.length + ')\n' + inst.map(c => '• ' + c.name).join('\n') +
-        '\n\n💬 Characters with relationship material: ' + relChars.length +
-        '\nRelationship boxes: one-way per member pair, activation archive by default.');
+      const relChars = comps.filter(c => c.category === 'character' && /relationship/i.test(c.content || ''));
+      let panel = document.getElementById('ensembles-panel');
+      if (!panel) {
+        panel = document.createElement('div');
+        panel.id = 'ensembles-panel';
+        panel.style.cssText = 'position:fixed;inset:5% 8%;z-index:9999;overflow:auto;background:var(--bg-secondary,#221d30);color:var(--text-primary,#f2eef8);border:1px solid var(--border-color,#3d3552);border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.5)';
+        document.body.appendChild(panel);
+      }
+      const esc = x => String(x).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+      panel.innerHTML = '<button id="ensembles-close" style="float:right">✕ Close</button>' +
+        '<h2>👥 Ensembles (' + ens.length + ')</h2>' +
+        ens.map(c => '<div class="card" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>👥 ' + esc(c.name) + '</strong><br><span>Members + one-way relationship boxes · activation archive</span></div>').join('') +
+        '<h2>🏛 Institutions (' + inst.length + ')</h2>' +
+        inst.map(c => '<div class="card" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>🏛 ' + esc(c.name) + '</strong></div>').join('') +
+        '<p>💬 Characters with relationship material: ' + relChars.length + '</p>';
+      panel.style.display = 'block';
+      document.getElementById('ensembles-close').onclick = () => panel.style.display = 'none';
     });
     document.getElementById('btn-identity-registry')?.addEventListener('click', async () => {
       const comps = await window.ForgeDB.getAllComponents();
