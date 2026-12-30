@@ -14,5 +14,7 @@
     return Object.keys(byBase).filter(function(k){return byBase[k].length>1;})
       .map(function(k){var g=byBase[k];return{slug:slugify(g[0].name),type:'character',name:g[0].name,
         members:g.map(function(c){return{id:c.id,type:(c.category||c.type),name:c.name,diff:diffNote(g[0],c)};})};});}
-  window.AnansiIdentityRegistry={slugify:slugify,baseName:baseName,diffNote:diffNote,duplicateGroups:duplicateGroups};
+  function newIdentity(name){return{uuid:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(16).slice(2)),
+    slug:slugify(name),type:"character",name:name,representations:[],memberships:[],createdAt:new Date().toISOString()};}
+  window.AnansiIdentityRegistry={slugify:slugify,newIdentity:newIdentity,baseName:baseName,diffNote:diffNote,duplicateGroups:duplicateGroups};
 })();
