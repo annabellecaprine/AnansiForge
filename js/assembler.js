@@ -42,6 +42,8 @@
   let projectCastMode = 'baked';
   let projectDeliberateExclusions = [];
   let latestLorebookReceipt = null;
+  let latestBotReceipt = null;
+  let latestBotKeepStored = null;
 
   // Tweak Modal elements
   let tweakModalOverlay;
@@ -257,6 +259,9 @@
     document.getElementById('btn-assembler-duplicate-project')?.addEventListener('click', duplicateProjectFromAssembler);
     document.getElementById('btn-copy-lorebook-note')?.addEventListener('click', copyLatestLorebookNote);
     document.getElementById('btn-mark-lorebook-applied')?.addEventListener('click', markLatestLorebookApplied);
+    document.getElementById('btn-freeze-bot')?.addEventListener('click', freezeBotFromAssembler);
+    document.getElementById('btn-keep-bot-stored')?.addEventListener('click', keepBotStored);
+    document.getElementById('btn-mark-bot-applied')?.addEventListener('click', markLatestBotApplied);
     projNameInput.addEventListener('input', markProjectDirty);
     document.getElementById('assembler-link-target')?.addEventListener('change', (e) => { selectedLinkTarget = e.target.value || ''; markProjectDirty(); });
 
@@ -956,6 +961,7 @@
 
     totalTokensBadge.textContent = `${Math.round(totalLength / 4)} tokens`;
     refreshLorebookReceiptStatus();
+    refreshBotReceiptStatus();
     renderRelationships();
     updateTokensEstimate();
   }
@@ -1905,6 +1911,182 @@
       if (custom.length > 0) return custom;
     }
     return defaultLorebookKeys(comp);
+  }
+
+  async function linkedReleaseForProject(project) {
+    if (!project) return null;
+    if (project.linkedReleaseId) {
+      const rec = await window.ForgeDB.getTrackerRecord(project.linkedReleaseId);
+      if (rec) return rec;
+    }
+    const records = await window.ForgeDB.getAllTrackerRecords();
+    return records.find(r => r.assetType === 'release' && r.projectId === project.id) || null;
+  }
+
+  async function buildAssetManifest(project) {
+    const assets = [];
+    if (coverResolution) {
+      assets.push({
+        role: 'cover',
+        kind: coverResolution.kind || null,
+        label: coverResolution.label || '',
+        galleryAssetId: coverResolution.galleryAssetId || coverResolution.assetId || null,
+        coverId: coverResolution.coverId || null,
+        url: coverResolution.url || coverResolution.src || null,
+        path: coverResolution.path || null,
+        placeholder: !!coverResolution.placeholder
+      });
+    }
+    if (coverDataUrl) {
+      assets.push({
+        role: 'cover-embedded',
+        mime: coverDataUrl.slice(5, coverDataUrl.indexOf(';')) || null,
+        bytes: coverDataUrl.length,
+        hash: window.LorebookReceipts.fingerprint(coverDataUrl)
+      });
+    }
+    const bioRecord = await window.ForgeDB.getBioBuilderRecord(project.id).catch(() => null);
+    if (bioRecord) assets.push(...window.BotReceipts.collectBioAssets(bioRecord.blocks || bioRecord));
+    return { assets, bioRecord };
+  }
+
+  async function refreshBotReceiptStatus() {
+    const el = document.getElementById('bot-receipt-status');
+    const freezeBtn = document.getElementById('btn-freeze-bot');
+    const keepBtn = document.getElementById('btn-keep-bot-stored');
+    const appliedBtn = document.getElementById('btn-mark-bot-applied');
+    if (!el) return;
+    if (!activeProjectId) {
+      latestBotReceipt = null;
+      el.textContent = '🤖 Bot receipt: Project only — no frozen Bot snapshot yet.';
+      if (freezeBtn) freezeBtn.disabled = false;
+      if (keepBtn) keepBtn.disabled = true;
+      if (appliedBtn) appliedBtn.disabled = true;
+      return;
+    }
+    const project = await window.ForgeDB.getProject(activeProjectId);
+    const release = await linkedReleaseForProject(project);
+    const receipts = await window.ForgeDB.getProjectReceipts(activeProjectId, 'bot-freeze');
+    const keeps = await window.ForgeDB.getProjectReceipts(activeProjectId, 'bot-keep-stored');
+    latestBotReceipt = receipts[0] || null;
+    latestBotKeepStored = keeps[0] || null;
+    const phase = window.BotReceipts.phaseFor(release, latestBotReceipt);
+    const phaseLabel = {
+      'project': 'Project only',
+      'snapshot-only': 'Bot snapshot saved · no linked Release',
+      'private-testing': 'In Private Testing · no freeze yet',
+      'private-testing-frozen': 'In Private Testing · snapshot frozen',
+      'pre-release-bot': 'Pre-Release Bot',
+      'released-bot': 'Released Bot',
+      'unlisted-bot': 'Unlisted Bot',
+      'legacy-bot-unknown': 'Legacy Bot · snapshot unknown'
+    }[phase] || phase;
+    if (!latestBotReceipt) {
+      el.textContent = `🤖 Bot receipt: ${phaseLabel}. Freeze saves the exact Character Card + asset manifest.`;
+      if (freezeBtn) freezeBtn.disabled = false;
+      if (keepBtn) keepBtn.disabled = true;
+      if (appliedBtn) appliedBtn.disabled = true;
+      return;
+    }
+    const current = await compileCardData();
+    const currentHash = window.LorebookReceipts.fingerprint(current);
+    const stale = currentHash !== latestBotReceipt.cardHash;
+    const acknowledged = stale && latestBotKeepStored?.frozenHash === latestBotReceipt.cardHash && latestBotKeepStored?.currentHash === currentHash;
+    const diff = stale && window.SlimExport ? window.SlimExport.diffSummaryText(window.SlimExport.diffCompiledCards(latestBotReceipt.characterCard, current)) : '';
+    const when = new Date(latestBotReceipt.frozenAt || latestBotReceipt.exportedAt).toLocaleString();
+    el.textContent = `🤖 Bot receipt: ${phaseLabel} · v${latestBotReceipt.version} · ${when} · #${String(latestBotReceipt.cardHash).slice(0, 8)} · ${stale ? (acknowledged ? 'update available · Keep Stored acknowledged' : 'update available') : 'current'}${diff ? ' · ' + diff : ''}${latestBotReceipt.appliedAt ? ' · applied' : ' · not marked applied'}`;
+    if (freezeBtn) freezeBtn.disabled = false;
+    if (keepBtn) keepBtn.disabled = !stale || acknowledged;
+    if (appliedBtn) appliedBtn.disabled = !!latestBotReceipt.appliedAt;
+  }
+
+  async function freezeBotFromAssembler() {
+    try {
+      const project = await saveProjectFromAssembler({ quiet: true });
+      if (!project) return;
+      const release = await linkedReleaseForProject(project);
+      const visibility = release?.visibility || null;
+      const action = visibility === 'Private'
+        ? 'Freeze this exact Character Card and move the linked Release to Pre-Release?'
+        : visibility
+          ? `Freeze this exact Character Card as a new Bot version for the ${visibility} Release?`
+          : 'Freeze this exact Character Card as a Bot snapshot? No Release is linked yet.';
+      const confirmed = await showConfirmModal({
+        title: '🤖 Freeze Bot Snapshot',
+        message: `${escapeHTML(action)}<br><br>The receipt saves the exact card, asset manifest, lorebook/Bio/Delphi references, and JanitorAI identity when linked. The live Project can keep changing afterward.`,
+        okText: 'Freeze Bot',
+        cancelText: 'Cancel'
+      });
+      if (!confirmed) return;
+      const card = await compileCardData();
+      const cardHash = window.LorebookReceipts.fingerprint(card);
+      const prior = await window.ForgeDB.getProjectReceipts(project.id, 'bot-freeze');
+      const lorebooks = await window.ForgeDB.getProjectReceipts(project.id, 'lorebook-export');
+      const { assets, bioRecord } = await buildAssetManifest(project);
+      const frozenAt = new Date().toISOString();
+      const visibilityAfter = visibility === 'Private' ? 'Pre-Release' : visibility;
+      const receipt = await window.ForgeDB.saveProjectReceipt({
+        kind: 'bot-freeze',
+        projectId: project.id,
+        projectName: project.name,
+        originStoryId: project.originStoryId || null,
+        linkedReleaseId: release?.id || project.linkedReleaseId || null,
+        version: window.BotReceipts.nextVersion(prior),
+        previousReceiptId: prior[0]?.id || null,
+        frozenAt,
+        exportedAt: frozenAt,
+        phase: window.BotReceipts.phaseFor(release ? { ...release, visibility: visibilityAfter } : null, {}),
+        visibilityBefore: visibility,
+        visibilityAfter,
+        janitorUrl: release?.janitorUrl || null,
+        characterCard: card,
+        cardHash,
+        cardBytes: new TextEncoder().encode(JSON.stringify(card)).length,
+        assetManifest: assets,
+        lorebookReceiptId: lorebooks[0]?.id || null,
+        lorebookPayloadHash: lorebooks[0]?.payloadHash || null,
+        bioComponentId: bioRecord?.bioComponentId || null,
+        bioRecordHash: bioRecord ? window.LorebookReceipts.fingerprint(bioRecord.blocks || bioRecord) : null,
+        delphiHash: project.assembledDelphi ? window.LorebookReceipts.fingerprint(project.assembledDelphi) : null,
+        destination: 'JanitorAI',
+        appliedAt: null
+      });
+      latestBotReceipt = receipt;
+      if (release && visibility === 'Private') {
+        await window.ForgeDB.saveTrackerRecord({ ...release, visibility: 'Pre-Release' });
+      }
+      await refreshBotReceiptStatus();
+      if (window.showToast) window.showToast(`Bot v${receipt.version} frozen. Exact Character Card receipt saved.`, 'success');
+    } catch (err) {
+      console.error(err);
+      if (window.showToast) window.showToast('Bot freeze failed: ' + err.message, 'error');
+    }
+  }
+
+  async function keepBotStored() {
+    if (!latestBotReceipt || !activeProjectId) return;
+    const current = await compileCardData();
+    latestBotKeepStored = await window.ForgeDB.saveProjectReceipt({
+      kind: 'bot-keep-stored',
+      projectId: activeProjectId,
+      botReceiptId: latestBotReceipt.id,
+      frozenHash: latestBotReceipt.cardHash,
+      currentHash: window.LorebookReceipts.fingerprint(current),
+      exportedAt: new Date().toISOString(),
+      decision: 'keep-stored'
+    });
+    await refreshBotReceiptStatus();
+    if (window.showToast) window.showToast('Keep Stored acknowledged for this exact Bot/Project pair.', 'success');
+  }
+
+  async function markLatestBotApplied() {
+    if (!latestBotReceipt) return;
+    latestBotReceipt = await window.ForgeDB.updateProjectReceipt(latestBotReceipt.id, {
+      appliedAt: new Date().toISOString(),
+      destination: 'JanitorAI'
+    });
+    await refreshBotReceiptStatus();
+    if (window.showToast) window.showToast(`Bot v${latestBotReceipt.version} marked applied on JanitorAI.`, 'success');
   }
 
   async function compileLoreBookData() {

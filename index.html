@@ -952,6 +952,13 @@
               <button id="btn-mark-lorebook-applied" class="btn btn-secondary btn-sm" disabled>Mark Applied on JanitorAI</button>
             </div>
 
+            <div class="assembler-card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span id="bot-receipt-status" aria-live="polite" style="flex:1;min-width:280px;">🤖 Bot receipt: Project only — no frozen Bot snapshot yet.</span>
+              <button id="btn-freeze-bot" class="btn btn-secondary btn-sm">Freeze Bot Snapshot</button>
+              <button id="btn-keep-bot-stored" class="btn btn-secondary btn-sm" disabled>Keep Stored</button>
+              <button id="btn-mark-bot-applied" class="btn btn-secondary btn-sm" disabled>Mark Bot Applied</button>
+            </div>
+
             <!-- Staged components settings mapping -->
             <div class="assembler-card">
               <h3>Field Compilation Mapping</h3>
@@ -1342,6 +1349,7 @@
   <script src="js/stub_carryover.js?v=2"></script>
   <script src="js/project_record.js?v=1"></script>
   <script src="js/lorebook_receipts.js?v=1.0.1"></script>
+  <script src="js/bot_receipts.js?v=1.0"></script>
   <script src="js/db.js?v=19.0"></script>
   <script src="js/modals/confirm_modal.js?v=17.0"></script>
   <script src="js/png-handler.js?v=19.6"></script>
@@ -1355,7 +1363,7 @@
 
   <!-- UI CONTROLLERS -->
   <script src="js/parlor.js?v=17.3"></script>
-  <script src="js/assembler.js?v=20.3.0"></script>
+  <script src="js/assembler.js?v=20.4.0"></script>
   <script src="js/sandbox.js?v=17.3"></script>
   <!-- MISSION CONTROL SUB-MODULES -->
   <script src="js/mission_control/mc_state.js?v=20.1.2"></script>
