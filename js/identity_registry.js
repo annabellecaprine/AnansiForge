@@ -10,9 +10,9 @@
   function duplicateGroups(components){
     var byBase={};
     components.filter(function(c){return (c.category||c.type)==="character";}).forEach(function(c){
-      var k=baseName(c.name).toLowerCase();(byBase[k]=byBase[k]||[]).push(c);});
+      var k=String(c.name||"").trim().toLowerCase();(byBase[k]=byBase[k]||[]).push(c);});
     return Object.keys(byBase).filter(function(k){return byBase[k].length>1;})
-      .map(function(k){var g=byBase[k];return{slug:slugify(baseName(g[0].name)),type:'character',name:baseName(g[0].name),
+      .map(function(k){var g=byBase[k];return{slug:slugify(g[0].name),type:'character',name:g[0].name,
         members:g.map(function(c){return{id:c.id,type:(c.category||c.type),name:c.name,diff:diffNote(g[0],c)};})};});}
   window.AnansiIdentityRegistry={slugify:slugify,baseName:baseName,diffNote:diffNote,duplicateGroups:duplicateGroups};
 })();
