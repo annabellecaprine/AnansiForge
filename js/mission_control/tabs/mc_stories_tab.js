@@ -90,7 +90,7 @@
     const allSelected = pageIds.length > 0 && pageIds.every(id => S.state.selectedIds.has(id));
 
     return `
-      ${S.toolbarHTML(false, true, 'story')}
+      ${S.toolbarHTML(false, true, 'story', true)}
       <div id="mc-bulk-bar-container" style="display: ${S.state.selectedIds && S.state.selectedIds.size > 0 ? 'block' : 'none'};">${S.bulkActionBarHTML ? S.bulkActionBarHTML('record-story') : ''}</div>
       <div class="mc-story-status-bar" style="display:flex; gap:8px; margin: 12px 0; align-items:center;">
         ${filterPill('Active', 'Active', activeCount, '✏️')}

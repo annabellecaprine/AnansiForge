@@ -565,6 +565,7 @@
           <button class="mc-btn mc-btn-primary mc-spawn-release" data-story-id="${S.esc(story.id)}">🚀 Spawn New Release</button>
           <button class="mc-btn mc-btn-accent mc-create-project-from-story" data-story-id="${S.esc(story.id)}">🤖 Create Project</button>
           <button class="mc-btn mc-btn-ghost mc-edit-record" data-record-id="${story.id}">✏️ Edit Metadata</button>
+          <button class="mc-btn mc-btn-primary mc-add-story-stub" data-story-id="${S.esc(story.id)}" data-story-title="${S.esc(story.name)}">💡 + Concept</button>
           <button class="mc-btn mc-btn-secondary mc-export-story-brief" data-story-id="${S.esc(story.id)}">📄 Export Brief</button>
           <button class="mc-btn mc-btn-secondary mc-ensemble-story" data-story-id="${S.esc(story.id)}" ${linkedIds.length === 0 ? 'disabled title="No linked assets yet — link some in Manage Linked Vault Assets first."' : ''}>🎭 Ensemble: this Story (${linkedIds.length})</button>
         </div>
@@ -930,48 +931,127 @@
     document.getElementById('mc-rec-name')?.focus();
   }
 
-  function openStubModal() {
+  function stubOriginLabel(stub) {
+    return window.AnansiStubCarryover?.stubOriginLabel(stub) || stub?.originLabel || 'Forge';
+  }
+
+  function stubTask(stub) {
+    return window.AnansiStubCarryover?.stubTask(stub) || stub?.task || stub?.project || '';
+  }
+
+  function setModalFooterVisible(visible) {
+    const overlay = document.getElementById('mc-modal-overlay');
+    const footer = overlay?.querySelector('.modal-footer');
+    if (footer) footer.style.display = visible ? '' : 'none';
+  }
+
+  function openStubDetailModal(stubId) {
+    const S = getS();
+    if (!S) return;
+    const stub = S.state.allTrackerRecords.find(r => r.id === stubId && r.assetType === 'concept_stub');
+    if (!stub) return;
+
+    const modal = document.getElementById('mc-modal-overlay');
+    const body = document.getElementById('mc-modal-body');
+    const title = document.getElementById('mc-modal-title');
+    const categoryLabels = {
+      character: 'Character', companion: 'Companion', scenario: 'Scenario', bio: 'Bio',
+      initial_message: 'Initial Message', organization: 'Organization',
+      institution: 'Institution / Location', ensemble: 'Ensemble'
+    };
+    const category = categoryLabels[stub.intendedCategory] || stub.intendedCategory || 'Character';
+    const task = stubTask(stub);
+    const origin = stubOriginLabel(stub);
+
+    S.state.editingRecord = null;
+    setModalFooterVisible(false);
+    title.textContent = `💡 Concept Stub: ${stub.name}`;
+    body.innerHTML = `
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; font-size:0.9rem;">
+        <div><div style="color:var(--text-muted);">Category</div><strong>${S.esc(category)}</strong></div>
+        <div><div style="color:var(--text-muted);">Universe</div><strong>${S.esc(stub.universe || '—')}</strong></div>
+        <div><div style="color:var(--text-muted);">Task</div><strong>${S.esc(task || '—')}</strong></div>
+        <div><div style="color:var(--text-muted);">Priority</div><strong>${S.esc(stub.priority || '—')}</strong></div>
+        <div><div style="color:var(--text-muted);">Tags</div><strong>${S.esc((stub.tags || []).map(t => `#${t}`).join(' ') || '—')}</strong></div>
+        <div><div style="color:var(--text-muted);">Origin</div><strong>${S.esc(origin)}</strong></div>
+      </div>
+      <div style="margin-top:14px;">
+        <div style="color:var(--text-muted); margin-bottom:6px;">Notes</div>
+        <div style="background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:10px; white-space:pre-wrap;">${S.esc(stub.notes || 'No notes saved for this stub.')}</div>
+      </div>
+      <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+        <button class="mc-btn mc-btn-ghost mc-delete-stub-btn" data-stub-id="${S.esc(stub.id)}">Delete</button>
+        <button class="mc-btn mc-btn-secondary mc-edit-stub" data-stub-id="${S.esc(stub.id)}">Edit</button>
+        <button class="mc-btn mc-btn-primary mc-build-btn" data-stub-id="${S.esc(stub.id)}">🗄️ Build in Vault</button>
+      </div>`;
+    modal.classList.remove('hidden');
+  }
+
+  function openStubModal(options = {}) {
     const S = getS();
     if (!S) return;
     const modal = document.getElementById('mc-modal-overlay');
     const body = document.getElementById('mc-modal-body');
     const title = document.getElementById('mc-modal-title');
-    S.state.editingRecord = { assetType: 'concept_stub' };
-    title.textContent = '💡 New Concept Stub';
+    const existing = options.stub || (options.stubId
+      ? S.state.allTrackerRecords.find(r => r.id === options.stubId && r.assetType === 'concept_stub')
+      : null);
+    const originKind = existing?.originKind || options.originKind || 'forge';
+    const originLabel = existing ? stubOriginLabel(existing) : (options.originLabel || (originKind === 'story' ? 'Story' : 'Forge'));
+    const originStoryId = existing?.originStoryId || options.originStoryId || null;
+    const category = existing?.intendedCategory || options.intendedCategory || 'character';
+    const categories = [
+      ['character', 'Character'],
+      ['companion', 'Companion'],
+      ['scenario', 'Scenario'],
+      ['bio', 'Bio'],
+      ['initial_message', 'Initial Message'],
+      ['organization', 'Organization']
+    ];
+    if (!categories.some(([value]) => value === category)) {
+      categories.push([category, category]);
+    }
+
+    S.state.editingRecord = existing
+      ? { ...existing }
+      : { assetType: 'concept_stub', originKind, originLabel, originStoryId };
+    setModalFooterVisible(true);
+    title.textContent = existing ? `💡 Edit Concept Stub: ${existing.name}` : '💡 New Concept Stub';
     body.innerHTML = `
       <div class="form-group"><label>Name</label>
-        <input type="text" id="mc-rec-name" class="mc-modal-input" placeholder="e.g. Kamala Khan" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true">
+        <input type="text" id="mc-rec-name" class="mc-modal-input" value="${S.esc(existing?.name || options.name || '')}" placeholder="e.g. Kamala Khan" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true">
       </div>
       <div class="mc-form-row" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
         <div class="form-group"><label>Category</label>
           <select id="mc-stub-category" class="mc-modal-input">
-            <option value="character">Character</option>
-            <option value="scenario">Scenario</option>
-            <option value="bio">Bio</option>
-            <option value="initial_message">Initial Message</option>
-            <option value="organization">Organization</option>
+            ${categories.map(([value, label]) => `<option value="${value}" ${category === value ? 'selected' : ''}>${label}</option>`).join('')}
           </select>
         </div>
         <div class="form-group"><label>Universe</label>
           <select id="mc-rec-universe" class="mc-modal-input">
-            ${S.universeSelectOptionsHTML('', '—')}
+            ${S.universeSelectOptionsHTML(existing?.universe || options.universe || '', '—')}
           </select>
         </div>
         <div class="form-group"><label>Priority</label>
           <select id="mc-rec-priority" class="mc-modal-input">
             <option value="">—</option>
-            ${['P1', 'P2', 'P3', 'P4'].map(p => `<option value="${p}">${p}</option>`).join('')}
+            ${['P1', 'P2', 'P3', 'P4'].map(p => `<option value="${p}" ${(existing?.priority || options.priority) === p ? 'selected' : ''}>${p}</option>`).join('')}
           </select>
         </div>
       </div>
-      <div class="form-group"><label>Project / Group</label>
-        <input type="text" id="mc-rec-project" class="mc-modal-input" placeholder="e.g. Ant-Man" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true">
+      <div class="mc-form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div class="form-group"><label>Task</label>
+          <input type="text" id="mc-rec-project" class="mc-modal-input" value="${S.esc(existing ? stubTask(existing) : (options.task || ''))}" placeholder="e.g. ExpandedCast, ArtIdea" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true">
+        </div>
+        <div class="form-group"><label>Origin</label>
+          <input type="text" class="mc-modal-input" value="${S.esc(originLabel)}" readonly title="Set automatically from where Concept was clicked">
+        </div>
       </div>
       <div class="form-group"><label>Tags (comma separated)</label>
-        <input type="text" id="mc-rec-tags" class="mc-modal-input" placeholder="e.g. hero, Marvel" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true">
+        <input type="text" id="mc-rec-tags" class="mc-modal-input" value="${S.esc((existing?.tags || options.tags || []).join(', '))}" placeholder="e.g. hero, Marvel" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true">
       </div>
       <div class="form-group"><label>Notes</label>
-        <textarea id="mc-rec-notes" class="mc-modal-input" rows="2"></textarea>
+        <textarea id="mc-rec-notes" class="mc-modal-input" rows="4">${S.esc(existing?.notes || options.notes || '')}</textarea>
       </div>
       <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:8px;">
         <button class="mc-btn mc-btn-secondary" id="mc-modal-cancel">Cancel</button>
@@ -981,15 +1061,18 @@
     document.getElementById('mc-rec-name')?.focus();
   }
 
-  function openCastModal() {
+  function openCastModal(options = {}) {
     const S = getS();
     if (!S) return;
     const modal = document.getElementById('mc-modal-overlay');
     const body = document.getElementById('mc-modal-body');
     const title = document.getElementById('mc-modal-title');
 
+    setModalFooterVisible(true);
     title.textContent = '🎬 Cast — Bulk Concept Stubs';
-    S.state.editingRecord = { assetType: 'concept_cast_bulk' };
+    const originKind = options.originKind || 'forge';
+    const originLabel = options.originLabel || (originKind === 'story' ? 'Story' : 'Forge');
+    S.state.editingRecord = { assetType: 'concept_cast_bulk', originKind, originLabel, originStoryId: options.originStoryId || null };
 
     body.innerHTML = `
       <p style="font-size:0.82rem; color:var(--text-muted); margin:0 0 14px;">
@@ -1000,23 +1083,24 @@
       <div class="mc-form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div class="form-group"><label>Universe</label>
           <select id="mc-cast-universe" class="mc-modal-input">
-            ${S.universeSelectOptionsHTML('', 'No Universe')}
+            ${S.universeSelectOptionsHTML(options.universe || '', 'No Universe')}
           </select>
         </div>
         <div class="form-group"><label>Category</label>
           <select id="mc-cast-category" class="mc-modal-input">
             <option value="character" selected>Character</option>
-            <option value="organization">Organization</option>
+            <option value="companion">Companion</option>
             <option value="scenario">Scenario</option>
             <option value="bio">Bio</option>
             <option value="initial_message">Initial Message</option>
+            <option value="organization">Organization</option>
           </select>
         </div>
       </div>
 
       <div class="mc-form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-        <div class="form-group"><label>Group / Project</label>
-          <input type="text" id="mc-cast-project" class="mc-modal-input" placeholder="e.g. Young Justice" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true">
+        <div class="form-group"><label>Task</label>
+          <input type="text" id="mc-cast-project" class="mc-modal-input" value="${S.esc(options.task || '')}" placeholder="e.g. ExpandedCast" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true">
         </div>
         <div class="form-group"><label>Priority</label>
           <select id="mc-cast-priority" class="mc-modal-input">
@@ -1024,6 +1108,10 @@
             ${['P1', 'P2', 'P3', 'P4'].map(p => `<option value="${p}">${p}</option>`).join('')}
           </select>
         </div>
+      </div>
+
+      <div class="form-group"><label>Origin</label>
+        <input type="text" class="mc-modal-input" value="${S.esc(originLabel)}" readonly title="Set automatically from where Concept was clicked">
       </div>
 
       <div class="form-group"><label>Tags (shared, comma separated)</label>
@@ -1066,9 +1154,13 @@
         name,
         universe,
         project,
+        task: project,
         priority,
         intendedCategory: category,
         tags,
+        originKind: r.originKind || 'forge',
+        originLabel: r.originLabel || 'Forge',
+        originStoryId: r.originStoryId || null,
         createdAt: new Date().toISOString()
       }));
 
@@ -1107,6 +1199,10 @@
     }
     if (r.assetType === 'concept_stub') {
       updated.intendedCategory = document.getElementById('mc-stub-category')?.value || 'character';
+      updated.task = project;
+      updated.originKind = r.originKind || 'forge';
+      updated.originLabel = r.originLabel || stubOriginLabel(r);
+      updated.originStoryId = r.originStoryId || null;
     }
     if (r.assetType === 'release') {
       updated.visibility = document.getElementById('mc-rec-visibility')?.value || null;
@@ -1135,6 +1231,7 @@
 
   function closeModal() {
     const S = getS();
+    setModalFooterVisible(true);
     document.getElementById('mc-modal-overlay')?.classList.add('hidden');
     if (S) S.state.editingRecord = null;
   }
@@ -1145,44 +1242,20 @@
     const stub = S.state.allTrackerRecords.find(r => r.id === stubId);
     if (!stub) return;
 
+    closeModal();
     if (window.ForgeAppBridge && window.ForgeAppBridge.openEditorNew) {
-      window.ForgeAppBridge.openEditorNew({
+      const prefill = window.AnansiStubCarryover?.buildStubVaultPrefill(stub) || {
         name: stub.name,
         category: stub.intendedCategory || 'character',
         tags: stub.tags || [],
+        content: stub.notes || '',
         _stubId: stub.id
-      });
+      };
+      window.ForgeAppBridge.openEditorNew(prefill);
     } else {
       document.getElementById('btn-new-component')?.click();
       if (typeof showToast === 'function') showToast(`Building "${stub.name}" — fill out the editor and save to Vault.`, 'info');
     }
-  }
-
-  async function promoteStubToStory(stubId) {
-    const S = getS();
-    if (!S) return;
-    const stub = S.state.allTrackerRecords.find(r => r.id === stubId);
-    if (!stub) return;
-
-    const storyRecord = {
-      assetType: 'story',
-      name: stub.name,
-      universe: stub.universe || '',
-      project: stub.project || '',
-      priority: stub.priority || null,
-      status: 'Idea',
-      notes: stub.notes || '',
-      linkedVaultIds: [],
-      createdAt: new Date().toISOString()
-    };
-
-    await window.ForgeDB.saveTrackerRecord(storyRecord);
-    await window.ForgeDB.deleteTrackerRecord(stubId);
-    await S.loadAll();
-    if (window.MissionControl && window.MissionControl.renderCurrentTab) {
-      await window.MissionControl.renderCurrentTab();
-    }
-    if (typeof showToast === 'function') showToast(`Promoted concept "${stub.name}" to a Story!`, 'success');
   }
 
   function exportStoryBrief(storyId) {
@@ -1408,11 +1481,11 @@
     openLinkVaultModal,
     openRecordModal,
     openStubModal,
+    openStubDetailModal,
     openCastModal,
     saveModalRecord,
     closeModal,
     promoteStub,
-    promoteStubToStory,
     exportStoryBrief,
     spawnReleaseFromStory
   };

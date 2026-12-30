@@ -498,7 +498,7 @@
         }).join('');
     }
 
-    function toolbarHTML(showAddStub = true, showAddRecord = false, recordType = '') {
+    function toolbarHTML(showAddStub = true, showAddRecord = false, recordType = '', showConcept = showAddStub) {
         const priorities = ['P1', 'P2', 'P3', 'P4'];
         const roles = ['Hero', 'Villain', 'AntiHero', 'Support', 'Other'];
 
@@ -558,7 +558,7 @@
             <button class="mc-dropdown-item" id="mc-delphi-opt-unrun" style="width:100%; text-align:left; padding:8px 12px; background:none; border:none; color:var(--text-primary); cursor:pointer; font-size:0.82rem;">🔮 Audit Unrun Components</button>
           </div>
         </div>
-        ${showAddStub ? `
+        ${showConcept ? `
         <div class="mc-split-btn-group" style="position:relative; display:inline-flex;">
           <button id="mc-add-stub" class="mc-btn mc-btn-primary" data-mode="cast">+ Concept</button>
           <button id="mc-add-stub-caret" class="mc-btn mc-btn-primary" style="padding:0 6px; border-left:1px solid rgba(255,255,255,0.2);" title="More Options">▼</button>

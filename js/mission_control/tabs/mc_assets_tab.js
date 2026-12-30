@@ -105,21 +105,26 @@
   function stubRow(stub, steps) {
     const S = getS();
     const esc = S.esc;
-    return `<tr class="mc-row mc-row--stub" data-stub-id="${stub.id}">
-      <td class="mc-cell-name" colspan="2">
-        <span class="mc-stub-icon">💡</span>
-        <span class="mc-stub-name">${esc(stub.name)}</span>
+    const carryover = window.AnansiStubCarryover;
+    const task = carryover ? carryover.stubTask(stub) : (stub.task || stub.project || '');
+    const origin = carryover ? carryover.stubOriginLabel(stub) : (stub.originLabel || 'Forge');
+    return `<tr class="mc-row mc-row--stub" data-stub-id="${esc(stub.id)}">
+      <td class="mc-cell-check"></td>
+      <td class="mc-cell-name">
+        <button class="mc-name-link mc-open-stub-detail" data-stub-id="${esc(stub.id)}" title="View concept stub details">💡 ${esc(stub.name)}</button>
         <span class="mc-stub-badge">Concept</span>
+        <span class="mc-stub-badge" title="Stub origin">${esc(origin)}</span>
       </td>
-      <td>${esc(stub.project || '—')}</td>
+      <td>${(S.universeBadge ? S.universeBadge(stub.universe) : '') || esc(stub.universe || '—')}</td>
+      <td>—</td>
+      <td class="mc-cell-project" title="Task">${esc(task || '—')}</td>
       <td>${S.priorityBadge(stub.priority)}</td>
       ${steps.map(() => '<td class="mc-pipe-cell"><button class="mc-pipe-btn" disabled title="Build first">—</button></td>').join('')}
       <td>${(stub.tags || []).map(t => S.tagChip ? S.tagChip(t) : `<span class="mc-tag-chip">#${esc(t)}</span>`).join('')}</td>
       <td>0%</td>
       <td class="mc-cell-actions">
-        <button class="mc-btn mc-btn-accent mc-btn-sm mc-promote-stub-story" data-stub-id="${stub.id}" title="Promote to Story">📖 → Story</button>
-        <button class="mc-btn mc-btn-secondary mc-btn-sm mc-build-btn" data-stub-id="${stub.id}" title="Build component in Vault">🗄️ → Vault</button>
-        <button class="mc-btn mc-btn-ghost mc-btn-sm mc-delete-stub-btn" data-stub-id="${stub.id}" title="Remove stub">✕</button>
+        <button class="mc-btn mc-btn-accent mc-btn-sm mc-build-btn" data-stub-id="${esc(stub.id)}" title="Build component in Vault">🗄️ → Vault</button>
+        <button class="mc-btn mc-btn-ghost mc-btn-sm mc-delete-stub-btn" data-stub-id="${esc(stub.id)}" title="Remove stub">✕</button>
       </td>
     </tr>`;
   }
@@ -201,7 +206,7 @@
               <th>Name</th>
               <th>Universe</th>
               <th>Role</th>
-              <th>Project</th>
+              <th>Project / Task</th>
               <th>Priority</th>
               ${steps.map(s => `<th class="mc-pipe-th" title="${S.STEP_LABELS[s] || s}">${S.SHORT_STEP_LABELS?.[s] || S.STEP_LABELS[s] || s}</th>`).join('')}
               <th>Tags</th>

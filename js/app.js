@@ -32,6 +32,7 @@
   // Active state
   let editingComponentId = null;
   let pendingStubId = null;
+  let pendingStubTracker = null;
   let activeSidebarTab = 'vault'; // 'vault' or 'projects'
   let editorIsDirty = false;  // tracks unsaved editor changes
   let activeEditorTab = 'raw'; // 'raw' or 'form'
@@ -780,6 +781,11 @@
 
   async function openComponentEditor(id = null) {
     editingComponentId = id;
+    // A stub is consumed only by the editor session opened for it. Any
+    // later direct editor open starts clean, so an abandoned stub build
+    // cannot delete the stub or stamp its metadata onto another component.
+    pendingStubId = null;
+    pendingStubTracker = null;
 
     compNameInput.value = '';
     compContentInput.value = '';
@@ -1124,9 +1130,10 @@
     // empty read means the container never rendered, and omitting it lets
     // the save merge preserve the existing pipeline instead of wiping it.
     const trackerPatch = {
+      ...(pendingStubTracker || {}),
       role: roleVal,
       faction: factionVal,
-      priority: compPriorityInput?.value || null
+      priority: compPriorityInput?.value || pendingStubTracker?.priority || null
     };
     const pipelineFromForm = readEditorPipeline();
     if (Object.keys(pipelineFromForm).length > 0) trackerPatch.pipeline = pipelineFromForm;
@@ -1149,6 +1156,7 @@
       if (pendingStubId) {
         await window.ForgeDB.deleteTrackerRecord(pendingStubId);
         pendingStubId = null;
+        pendingStubTracker = null;
         if (window.MissionControl) await window.MissionControl.loadAll();
       }
       editorIsDirty = false;  // saved — clear dirty flag
@@ -3368,18 +3376,20 @@
         window.lastViewMC = true;
         btnMC?.classList.remove('active');
         document.getElementById('mission-control-view').style.display = 'none';
-        pendingStubId = prefill?._stubId || null;
-        // Pre-fill editor fields then open it
+        // Open first (which clears any abandoned stub state), then bind
+        // this stub to the new editor session.
         openComponentEditor(null);
+        pendingStubId = prefill?._stubId || null;
+        pendingStubTracker = prefill?._stubTracker || null;
         if (prefill) {
           setTimeout(() => {
-            // #1: the old prefill applied only name/category/tags and dropped
-            // the draft itself. Apply everything Parlor passes; the editor
-            // has no universe field by design (universe is assigned at the
-            // Project level), so prefill.universe has nowhere to go here.
+            // Apply the whole prefill. Stub universe/Task/origin travel
+            // in tracker metadata and in the visible Notes context, so
+            // building a stub never silently nukes why it existed.
             if (prefill.name) { const el = document.getElementById('comp-name'); if (el) el.value = prefill.name; }
             if (prefill.lineage) { const el = document.getElementById('comp-lineage'); if (el) el.value = prefill.lineage; }
             if (prefill.tags?.length) { const el = document.getElementById('comp-tags'); if (el) el.value = prefill.tags.join(', '); }
+            if (prefill.priority && compPriorityInput) compPriorityInput.value = prefill.priority;
             if (prefill.role) {
               const el = document.getElementById('comp-role');
               if (el && [...el.options].some(o => o.value === prefill.role)) el.value = prefill.role;
@@ -3391,7 +3401,7 @@
                 el.value = prefill.category;
                 // Sync the form/raw panes to the prefilled category and
                 // parse the draft content into the structured fields.
-                if (['character', 'scenario', 'companion', 'organization'].includes(prefill.category)) {
+                if (['character', 'scenario', 'companion', 'organization', 'institution', 'ensemble'].includes(prefill.category)) {
                   editorTabsContainer.style.display = 'flex';
                   switchEditorTab('form');
                 } else {
@@ -3400,6 +3410,7 @@
                 }
               }
             }
+            renderEditorPipeline(compCategorySelect.value, pendingStubTracker?.pipeline || {});
             // The draft is unsaved content — guard it like any other edit.
             editorIsDirty = true;
           }, 100);

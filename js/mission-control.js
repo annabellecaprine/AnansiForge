@@ -295,10 +295,29 @@
         return;
       }
 
-      // Promote stub to story
-      const promoteStubBtn = t.closest('.mc-promote-stub-story');
-      if (promoteStubBtn) {
-        await M?.promoteStubToStory(promoteStubBtn.dataset.stubId);
+      // Concept stub detail/edit. Origin is only as specific as the
+      // surface that actually supplied context: Forge, Story, or a
+      // named Story. Merely viewing Institutions does not make a new
+      // character stub institution-originated.
+      const stubDetailBtn = t.closest('.mc-open-stub-detail');
+      if (stubDetailBtn) {
+        M?.openStubDetailModal(stubDetailBtn.dataset.stubId);
+        return;
+      }
+      const stubEditBtn = t.closest('.mc-edit-stub');
+      if (stubEditBtn) {
+        M?.openStubModal({ stubId: stubEditBtn.dataset.stubId });
+        return;
+      }
+      const storyStubBtn = t.closest('.mc-add-story-stub');
+      if (storyStubBtn) {
+        const story = state.allTrackerRecords.find(r => r.id === storyStubBtn.dataset.storyId);
+        M?.openStubModal({
+          originKind: 'story',
+          originLabel: `Story: ${story?.name || storyStubBtn.dataset.storyTitle || 'Untitled'}`,
+          originStoryId: storyStubBtn.dataset.storyId,
+          universe: story?.universe || ''
+        });
         return;
       }
 
@@ -1044,7 +1063,9 @@
       // Add concept stub — single
       if (t.id === 'mc-add-stub' || t.id === 'mc-add-stub-single' || t.id === 'mc-stub-opt-single') {
         document.getElementById('mc-stub-dropdown')?.setAttribute('style', 'display:none; position:absolute; top:calc(100% + 4px); right:0; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:var(--radius-md); min-width:160px; z-index:500; box-shadow:0 8px 24px rgba(0,0,0,0.4); overflow:hidden;');
-        M?.openStubModal();
+        M?.openStubModal(state.activeSubTab === 'stories'
+          ? { originKind: 'story', originLabel: 'Story' }
+          : { originKind: 'forge', originLabel: 'Forge' });
         return;
       }
 
@@ -1058,7 +1079,9 @@
       // Add concept stubs — cast (bulk)
       if (t.id === 'mc-add-stub-cast' || t.id === 'mc-stub-opt-cast') {
         document.getElementById('mc-stub-dropdown')?.setAttribute('style', 'display:none; position:absolute; top:calc(100% + 4px); right:0; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:var(--radius-md); min-width:160px; z-index:500; box-shadow:0 8px 24px rgba(0,0,0,0.4); overflow:hidden;');
-        M?.openCastModal();
+        M?.openCastModal(state.activeSubTab === 'stories'
+          ? { originKind: 'story', originLabel: 'Story' }
+          : { originKind: 'forge', originLabel: 'Forge' });
         return;
       }
 
@@ -1085,6 +1108,7 @@
         });
         if (confirmed) {
           await window.ForgeDB.deleteTrackerRecord(stubId);
+          M?.closeModal();
           await loadAll();
           await renderCurrentTab();
         }

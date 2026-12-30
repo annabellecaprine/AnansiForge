@@ -996,6 +996,20 @@
     if (!rec.pipeline) rec.pipeline = defaultTrackerPipeline(aType);
     if (!Array.isArray(rec.lifecycleEvents)) rec.lifecycleEvents = [];
 
+    // Concept stubs: Task is the current name for the old Project/Group
+    // field. Keep both in sync for older records and exports. Origin is
+    // deliberately coarse: Forge, Story, or Story: <title> today, with
+    // room for Writer/Gallery/Composer when those stub pools arrive.
+    if (aType === 'concept_stub') {
+      rec.task = String(rec.task || rec.project || '').trim();
+      rec.project = rec.task;
+      const validOrigins = new Set(['forge', 'story', 'writer', 'gallery', 'composer']);
+      rec.originKind = validOrigins.has(rec.originKind) ? rec.originKind : 'forge';
+      rec.originLabel = String(rec.originLabel || '').trim() ||
+        (rec.originKind === 'story' ? 'Story' : rec.originKind[0].toUpperCase() + rec.originKind.slice(1));
+      rec.originStoryId = rec.originStoryId || null;
+    }
+
     return rec;
   }
 
@@ -1118,7 +1132,7 @@
       assetType: aType,
       name: (rec.name || 'Unnamed').trim(),
       universe: rec.universe || '',
-      project: rec.project || '',
+      project: aType === 'concept_stub' ? String(rec.task || rec.project || '').trim() : (rec.project || ''),
       priority: rec.priority || null,
       tags: Array.isArray(rec.tags) ? rec.tags : [],
       notes: rec.notes || '',
@@ -1142,6 +1156,10 @@
       // stub-specific
       intendedCategory: rec.intendedCategory || 'character',
       promotedToVaultId: rec.promotedToVaultId || null,
+      task: aType === 'concept_stub' ? String(rec.task || rec.project || '').trim() : (rec.task || ''),
+      originKind: aType === 'concept_stub' ? (rec.originKind || 'forge') : (rec.originKind || null),
+      originLabel: aType === 'concept_stub' ? (rec.originLabel || '') : (rec.originLabel || ''),
+      originStoryId: aType === 'concept_stub' ? (rec.originStoryId || null) : (rec.originStoryId || null),
       createdAt: rec.createdAt || now,
       updatedAt: now
     };
