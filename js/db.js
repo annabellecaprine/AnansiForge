@@ -10,7 +10,7 @@
 
 (() => {
   const DB_NAME = 'anansi-forge';
-  const DB_VERSION = 17;
+  const DB_VERSION = 18;
 
   // --- Overhaul go-live baseline (1.8) ---
   // Bradley sets OVERHAUL_GO_LIVE_ISO to the ISO timestamp of the moment
@@ -300,9 +300,10 @@
         // else borrows it. Canonical identity records keyed by slug;
         // representations/memberships link component IDs. Additive only:
         // duplicates untouched, no auto-merge ever.
-        if (!db.objectStoreNames.contains('identities')) {
-          db.createObjectStore('identities', { keyPath: 'slug' });
-        }
+        // v18: identities keyed by UUID (slug human-readable, may repeat
+        // across exact-name duplicates until reviewed).
+        if (db.objectStoreNames.contains('identities')) db.deleteObjectStore('identities');
+        db.createObjectStore('identities', { keyPath: 'uuid' });
 
         // 11. Universes & Genres Store
         if (!db.objectStoreNames.contains('universes')) {
@@ -2172,7 +2173,22 @@
   }
 
   // Expose APIs globally
+  async function getAllIdentities() {
+    const db = await initDB();
+    if (!db.objectStoreNames.contains('identities')) return [];
+    const tx = db.transaction('identities', 'readonly');
+    return (await promisify(tx.objectStore('identities').getAll())) || [];
+  }
+  async function saveIdentity(identity) {
+    const db = await initDB();
+    const tx = db.transaction('identities', 'readwrite');
+    await promisify(tx.objectStore('identities').put(identity));
+    return identity;
+  }
+
   window.ForgeDB = {
+    getAllIdentities,
+    saveIdentity,
     generateId,
     initDB,
     getAllComponents,

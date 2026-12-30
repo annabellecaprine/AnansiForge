@@ -2966,7 +2966,22 @@
       const lines = groups.length ? groups.map(g =>
         g.name + '  [' + g.slug + ']\n' + g.members.map(m => '  • ' + m.name + ' — ' + m.diff).join('\n')).join('\n\n')
         : 'No duplicate character groups found.';
-      alert('🪪 Identity Registry — duplicate groups (no auto-merge, review each)\n\n' + lines);
+      const existing = await window.ForgeDB.getAllIdentities();
+      const chars = comps.filter(c => (c.category || c.type) === 'character');
+      if (confirm('🪪 Identity Registry\n\nIdentities: ' + existing.length + ' · Characters: ' + chars.length +
+        '\nDuplicate groups (exact name): ' + groups.length + '\n\n' + lines +
+        '\n\nCreate missing identity records (slug+UUID, additive, no auto-merge)?')) {
+        const linked = new Set(existing.flatMap(i => i.componentIds || []));
+        let created = 0;
+        for (const c of chars) {
+          if (linked.has(c.id)) continue;
+          const idn = window.AnansiIdentityRegistry.newIdentity(c.name);
+          idn.componentIds = [c.id];
+          await window.ForgeDB.saveIdentity(idn);
+          created++;
+        }
+        alert('✓ Created ' + created + ' identity record(s). Duplicates untouched.');
+      }
     });
 
     // API Test Connection
