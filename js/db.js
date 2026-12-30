@@ -499,20 +499,31 @@
     const db = dbInstance || await initDB();
     const tx = db.transaction('projects', 'readwrite');
     const store = tx.objectStore('projects');
+    const incoming = project || {};
+    const id = incoming.id || generateId();
+    const existing = incoming.id ? await promisify(store.get(id)) : null;
+    const merge = window.AnansiProjectRecord?.mergeProjectRecord;
+    if (!merge) throw new Error('Project record preservation helper is not loaded.');
+    const record = merge(existing, incoming, { id });
 
-    const now = new Date().toISOString();
-    const record = {
-      ...project,
-      id: project.id || generateId(),
-      name: (project.name || 'Unnamed Project').trim(),
-      componentIds: Array.isArray(project.componentIds) ? project.componentIds : [],
-      mappings: project.mappings || {}, // Maps component ID to character card field (e.g. description, personality)
-      relationships: Array.isArray(project.relationships) ? project.relationships : [],
-      compiledCard: project.compiledCard || null,
-      createdAt: project.createdAt || now,
-      modifiedAt: now
-    };
+    await promisify(store.put(record));
+    return record;
+  }
 
+  // Patch only named fields on an existing Project. This is the safe path
+  // for narrow updates (notes, rename, Delphi, Bio link) where a caller
+  // holding an older full copy could otherwise overwrite newer work.
+  async function updateProject(id, patch) {
+    if (!id) throw new Error('updateProject requires a Project id.');
+    markVaultDirty();
+    const db = dbInstance || await initDB();
+    const tx = db.transaction('projects', 'readwrite');
+    const store = tx.objectStore('projects');
+    const existing = await promisify(store.get(id));
+    if (!existing) throw new Error(`Project not found: ${id}`);
+    const merge = window.AnansiProjectRecord?.mergeProjectRecord;
+    if (!merge) throw new Error('Project record preservation helper is not loaded.');
+    const record = merge(existing, { ...(patch || {}), id }, { id });
     await promisify(store.put(record));
     return record;
   }
@@ -2218,6 +2229,7 @@
     getAllProjects,
     getProject,
     saveProject,
+    updateProject,
     deleteProject,
     getBioBuilderRecord,
     getAllBioBuilderRecords,

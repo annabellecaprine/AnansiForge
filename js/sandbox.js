@@ -57,9 +57,12 @@
       playtestNotes.addEventListener('input', (e) => {
         if (!activeProject) return;
         activeProject.notes = e.target.value;
+        const projectId = activeProject.id;
+        const notes = e.target.value;
         clearTimeout(notesTimer);
         notesTimer = setTimeout(async () => {
-          await window.ForgeDB.saveProject(activeProject);
+          const saved = await window.ForgeDB.updateProject(projectId, { notes });
+          if (activeProject?.id === projectId) activeProject = saved;
         }, 500);
       });
     }
