@@ -1,0 +1,18 @@
+// Identity Registry slice 1 — additive, no auto-merge.
+(function(){
+  function slugify(name){return String(name||"").toLowerCase().normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"")||"unnamed";}
+  function baseName(name){return String(name||"").replace(/\s*\([^)]*\)\s*$/,"").trim();}
+  function diffNote(a,b){
+    var fields=["content","description","appearance","personality"];
+    var diffs=fields.filter(function(f){return (a[f]||"")!==(b[f]||"");});
+    return diffs.length?("differs in: "+diffs.join(", ")):"literal duplicate (checked fields identical)";}
+  function duplicateGroups(components){
+    var byBase={};
+    components.filter(function(c){return c.type==="character"||!c.type;}).forEach(function(c){
+      var k=baseName(c.name).toLowerCase();(byBase[k]=byBase[k]||[]).push(c);});
+    return Object.keys(byBase).filter(function(k){return byBase[k].length>1;})
+      .map(function(k){var g=byBase[k];return{slug:slugify(baseName(g[0].name)),name:baseName(g[0].name),
+        members:g.map(function(c){return{id:c.id,name:c.name,diff:diffNote(g[0],c)};})};});}
+  window.AnansiIdentityRegistry={slugify:slugify,baseName:baseName,diffNote:diffNote,duplicateGroups:duplicateGroups};
+})();

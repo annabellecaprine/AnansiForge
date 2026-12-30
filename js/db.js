@@ -10,7 +10,7 @@
 
 (() => {
   const DB_NAME = 'anansi-forge';
-  const DB_VERSION = 16;
+  const DB_VERSION = 17;
 
   // --- Overhaul go-live baseline (1.8) ---
   // Bradley sets OVERHAUL_GO_LIVE_ISO to the ISO timestamp of the moment
@@ -294,6 +294,14 @@
         // "covers" only after a reference here hash-verifies.
         if (!db.objectStoreNames.contains('cover_refs')) {
           db.createObjectStore('cover_refs', { keyPath: 'coverId' });
+        }
+
+        // 17. Identity Registry (v17) — Forge owns the registry, everyone
+        // else borrows it. Canonical identity records keyed by slug;
+        // representations/memberships link component IDs. Additive only:
+        // duplicates untouched, no auto-merge ever.
+        if (!db.objectStoreNames.contains('identities')) {
+          db.createObjectStore('identities', { keyPath: 'slug' });
         }
 
         // 11. Universes & Genres Store

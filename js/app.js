@@ -2960,6 +2960,14 @@
       if (e.target.files[0]) handleRestoreVault(e.target.files[0]);
     });
     document.getElementById('btn-cover-references')?.addEventListener('click', showCoverReferencesDialog);
+    document.getElementById('btn-identity-registry')?.addEventListener('click', async () => {
+      const comps = await DB.getAllComponents();
+      const groups = window.AnansiIdentityRegistry.duplicateGroups(comps);
+      const lines = groups.length ? groups.map(g =>
+        g.name + '  [' + g.slug + ']\n' + g.members.map(m => '  • ' + m.name + ' — ' + m.diff).join('\n')).join('\n\n')
+        : 'No duplicate character groups found.';
+      alert('🪪 Identity Registry — duplicate groups (no auto-merge, review each)\n\n' + lines);
+    });
 
     // API Test Connection
     document.getElementById('btn-test-api').addEventListener('click', testApiConnection);
