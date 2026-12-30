@@ -106,4 +106,8 @@ assert.match(assembler, /updateProject\(activeProjectId, \{ universeId: selected
 assert.match(assembler, /selectedUniverseId = story\.universe \|\| null/);
 assert.match(assembler, /detectedUniverses\.size === 1/);
 
+assert.ok((assembler.match(/assembledDelphi: assembledDelphiResult/g) || []).length >= 6,
+  'every Assembler save path carries Delphi notes, including first Playtest save');
+assert.match(assembler, /updateProject\(activeProjectId, \{\s+assembledDelphi: assembledDelphiResult/);
+
 console.log('project_record.test.js: all assertions passed');

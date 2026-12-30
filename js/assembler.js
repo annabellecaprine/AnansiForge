@@ -85,7 +85,7 @@
           if (typeof showToast === 'function') showToast('Name the project first, or make a new bot in the Bio Builder.', 'error');
           return;
         }
-        const saved = await window.ForgeDB.saveProject({ name, componentIds: [...stagedIds], mappings: { ...mappings }, relationships: [...relationships], contentOverrides: { ...contentOverrides }, universeId: selectedUniverseId });
+        const saved = await window.ForgeDB.saveProject({ name, componentIds: [...stagedIds], mappings: { ...mappings }, relationships: [...relationships], contentOverrides: { ...contentOverrides }, universeId: selectedUniverseId, assembledDelphi: assembledDelphiResult });
         activeProjectId = saved.id;
         projectId = saved.id;
       }
@@ -512,6 +512,7 @@
         await window.ForgeDB.updateProject(activeProjectId, {
           contentOverrides: { ...contentOverrides },
           universeId: selectedUniverseId,
+          assembledDelphi: assembledDelphiResult,
           compiledCard: card
         });
       } catch (err) {
@@ -1295,13 +1296,13 @@
 
       if (activeProjectId) {
         try {
-          const p = await window.ForgeDB.getProject(activeProjectId);
-          if (p) {
-            p.assembledDelphi = assembledDelphiResult;
-            await window.ForgeDB.saveProject(p);
-          }
+          await window.ForgeDB.updateProject(activeProjectId, {
+            assembledDelphi: assembledDelphiResult,
+            universeId: selectedUniverseId
+          });
         } catch (saveErr) {
           console.warn('Could not persist assembledDelphi to project:', saveErr);
+          if (window.showToast) window.showToast('Delphi finished, but saving its notes to the Project failed.', 'error');
         }
       }
 
@@ -1502,6 +1503,7 @@
         relationships: relationships,
         contentOverrides: contentOverrides,
         universeId: selectedUniverseId,
+        assembledDelphi: assembledDelphiResult,
         compiledCard: card
       };
       const savedProj = await window.ForgeDB.saveProject(projectRecord);
@@ -1545,6 +1547,7 @@
         relationships: relationships,
         contentOverrides: contentOverrides,
         universeId: selectedUniverseId,
+        assembledDelphi: assembledDelphiResult,
         compiledCard: card
       };
       const savedProj = await window.ForgeDB.saveProject(projectRecord);
@@ -1668,6 +1671,7 @@
         relationships: relationships,
         contentOverrides: contentOverrides,
         universeId: selectedUniverseId,
+        assembledDelphi: assembledDelphiResult,
         compiledCard: card
       };
 
@@ -1703,6 +1707,7 @@
           relationships: [...relationships],
           contentOverrides: { ...contentOverrides },
           universeId: selectedUniverseId,
+          assembledDelphi: assembledDelphiResult,
           compiledCard: card
         };
         const savedProj = await window.ForgeDB.saveProject(projectRecord);
