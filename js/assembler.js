@@ -85,7 +85,7 @@
           if (typeof showToast === 'function') showToast('Name the project first, or make a new bot in the Bio Builder.', 'error');
           return;
         }
-        const saved = await window.ForgeDB.saveProject({ name, componentIds: [...stagedIds], mappings: { ...mappings }, relationships });
+        const saved = await window.ForgeDB.saveProject({ name, componentIds: [...stagedIds], mappings: { ...mappings }, relationships: [...relationships], contentOverrides: { ...contentOverrides }, universeId: selectedUniverseId });
         activeProjectId = saved.id;
         projectId = saved.id;
       }
@@ -152,9 +152,17 @@
     // Universe selector
     const uniSelect = document.getElementById('assembler-universe-select');
     if (uniSelect) {
-      uniSelect.addEventListener('change', (e) => {
+      uniSelect.addEventListener('change', async (e) => {
         selectedUniverseId = e.target.value || null;
         updateTokensEstimate();
+        if (activeProjectId) {
+          try {
+            await window.ForgeDB.updateProject(activeProjectId, { universeId: selectedUniverseId });
+          } catch (err) {
+            console.error('Failed to save Project universe:', err);
+            if (window.showToast) window.showToast('Universe selected, but saving it to the Project failed.', 'error');
+          }
+        }
       });
     }
     document.getElementById('btn-assembler-edit-universe')?.addEventListener('click', () => {
@@ -500,14 +508,12 @@
     clearTimeout(_autoSaveTimer);
     _autoSaveTimer = setTimeout(async () => {
       try {
-        const proj = await window.ForgeDB.getProject(activeProjectId);
-        if (proj) {
-          proj.contentOverrides = contentOverrides;
-          // Re-compile project data structure to keep compiledCard up-to-date!
-          const card = await compileCardData();
-          proj.compiledCard = card;
-          await window.ForgeDB.saveProject(proj);
-        }
+        const card = await compileCardData();
+        await window.ForgeDB.updateProject(activeProjectId, {
+          contentOverrides: { ...contentOverrides },
+          universeId: selectedUniverseId,
+          compiledCard: card
+        });
       } catch (err) {
         console.error('Failed to auto-save project overrides:', err);
       }
@@ -1495,6 +1501,7 @@
         mappings: mappings,
         relationships: relationships,
         contentOverrides: contentOverrides,
+        universeId: selectedUniverseId,
         compiledCard: card
       };
       const savedProj = await window.ForgeDB.saveProject(projectRecord);
@@ -1537,6 +1544,7 @@
         mappings: mappings,
         relationships: relationships,
         contentOverrides: contentOverrides,
+        universeId: selectedUniverseId,
         compiledCard: card
       };
       const savedProj = await window.ForgeDB.saveProject(projectRecord);
@@ -1659,6 +1667,7 @@
         mappings: mappings,
         relationships: relationships,
         contentOverrides: contentOverrides,
+        universeId: selectedUniverseId,
         compiledCard: card
       };
 
@@ -1693,6 +1702,7 @@
           mappings: { ...mappings },
           relationships: [...relationships],
           contentOverrides: { ...contentOverrides },
+          universeId: selectedUniverseId,
           compiledCard: card
         };
         const savedProj = await window.ForgeDB.saveProject(projectRecord);
@@ -1893,6 +1903,12 @@
     }
 
     const componentIds = ordered.map(c => c.id);
+    const detectedUniverses = new Set();
+    for (const comp of ordered) {
+      const value = comp.universe || comp.tracker?.universe;
+      if (typeof value === 'string' && value.trim()) detectedUniverses.add(value.trim());
+      else if (Array.isArray(value)) value.forEach(v => { if (typeof v === 'string' && v.trim()) detectedUniverses.add(v.trim()); });
+    }
     const projMappings = {};
     for (const c of ordered) projMappings[c.id] = mappingForCategory(c.category);
 
@@ -1901,6 +1917,7 @@
       componentIds,
       mappings: projMappings,
       relationships: [],
+      universeId: detectedUniverses.size === 1 ? Array.from(detectedUniverses)[0] : null,
       origin: 'ad-hoc'
     });
 
@@ -1952,6 +1969,7 @@
       }
     }
 
+    selectedUniverseId = story.universe || null;
     projNameInput.value = story.name || 'New Story Project';
 
     await populateLinkTargets();

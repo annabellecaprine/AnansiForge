@@ -92,11 +92,18 @@ const root = path.join(__dirname, '..');
 const db = fs.readFileSync(path.join(root, 'js/db.js'), 'utf8');
 const sandbox = fs.readFileSync(path.join(root, 'js/sandbox.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const assembler = fs.readFileSync(path.join(root, 'js/assembler.js'), 'utf8');
 assert.match(db, /async function saveProject[\s\S]*store\.get\(id\)[\s\S]*merge\(existing, incoming/);
 assert.match(db, /async function updateProject[\s\S]*Project not found/);
 assert.match(db, /saveProject,\s+updateProject,/);
 assert.match(sandbox, /updateProject\(projectId, \{ notes \}\)/);
 assert.doesNotMatch(sandbox, /saveProject\(activeProject\)/);
 assert.ok(index.indexOf('js/project_record.js') < index.indexOf('js/db.js'));
+
+assert.ok((assembler.match(/universeId: selectedUniverseId/g) || []).length >= 6,
+  'every Assembler save path carries the selected universe');
+assert.match(assembler, /updateProject\(activeProjectId, \{ universeId: selectedUniverseId \}\)/);
+assert.match(assembler, /selectedUniverseId = story\.universe \|\| null/);
+assert.match(assembler, /detectedUniverses\.size === 1/);
 
 console.log('project_record.test.js: all assertions passed');
