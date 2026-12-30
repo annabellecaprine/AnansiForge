@@ -1624,8 +1624,15 @@
         html = Tabs.renderStoriesTab();
       } else if (tab === 'launchpad' && Tabs?.renderLaunchPad) {
         html = Tabs.renderLaunchPad();
-      } else if (tab === 'metrics' && Tabs?.renderMetrics) {
-        html = Tabs.renderMetrics();
+      } else if (tab === 'metrics') {
+        // Dashboard Metrics is canonical (2026-12-30). Forge keeps legacy
+        // fields untouched as reference; no daily pull runs here.
+        html = `<div style="padding:30px;max-width:640px;margin:0 auto;text-align:center">
+          <h3>📊 Metrics moved to Dashboard</h3>
+          <p>Canonical snapshots, timeline notes, and daily pull live in Dashboard Metrics.
+          Legacy Forge metrics remain untouched as reference.</p>
+          <p><a href="../?screen=metrics" style="font-weight:700">Open Dashboard Metrics ↗</a></p>
+        </div>`;
       } else if (tab === 'bio-builder') {
         html = '<div id="bb-root"></div>';
       } else if (tab === 'bio-assistant') {
@@ -1667,10 +1674,7 @@
       if (bbRoot) await window.BioBuilderTab.mount(bbRoot, { projectId });
     }
 
-    // Once-daily metrics auto-pull, guarded internally (24h + once per session)
-    if (tab === 'metrics' && window.MissionControlModals?.maybeDailyMetricsPull) {
-      window.MissionControlModals.maybeDailyMetricsPull();
-    }
+    // Daily metrics pull is owned by Dashboard Metrics; Forge does not pull.
 
     window.scrollTo(0, scrollY);
     if (view) view.scrollTop = viewScrollTop;
