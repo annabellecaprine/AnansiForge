@@ -32,7 +32,7 @@
   function buildJanitorNote({ name, exportedAt, entries, payloadHash, maxLength = 480 }) {
     const date = new Date(exportedAt);
     const stamp = Number.isNaN(date.getTime()) ? String(exportedAt) : date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
-    const header = `${name} — ${entries.length} entries — Updated ${stamp} — #${String(payloadHash).slice(0, 8)}`;
+    const header = `${name} — ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} — Updated ${stamp} — #${String(payloadHash).slice(0, 8)}`;
     const names = entries.map(e => shortName(e.name)).filter(Boolean);
     let cast = '';
     let included = 0;

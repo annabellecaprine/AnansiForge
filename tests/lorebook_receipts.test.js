@@ -15,6 +15,7 @@ const note = R.buildJanitorNote({
 });
 assert.ok(note.length <= 480, note.length);
 assert.match(note, /40 entries/);
+assert.match(R.buildJanitorNote({ name: 'Bucky', exportedAt: '2026-12-30T16:53:00.000Z', entries: [{ name: 'James Buchanan Barnes' }], payloadHash: '94be9c24' }), /1 entry/);
 assert.match(note, /\+[0-9]+ more — full manifest in Anansi Studio/);
 assert.doesNotMatch(note, /Variant/);
 
