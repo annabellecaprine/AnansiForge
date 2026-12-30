@@ -2966,6 +2966,17 @@
       if (e.target.files[0]) handleRestoreVault(e.target.files[0]);
     });
     document.getElementById('btn-cover-references')?.addEventListener('click', showCoverReferencesDialog);
+    document.getElementById('btn-ensembles')?.addEventListener('click', async () => {
+      const comps = await window.ForgeDB.getAllComponents();
+      const ens = comps.filter(c => c.category === 'ensemble');
+      const inst = comps.filter(c => c.category === 'institution');
+      const chars = comps.filter(c => c.category === 'character');
+      const relChars = chars.filter(c => /relationship/i.test(c.content || ''));
+      alert('👥 Ensembles (' + ens.length + ')\n' + ens.map(c => '• ' + c.name).join('\n') +
+        '\n\n🏛 Institutions (' + inst.length + ')\n' + inst.map(c => '• ' + c.name).join('\n') +
+        '\n\n💬 Characters with relationship material: ' + relChars.length +
+        '\nRelationship boxes: one-way per member pair, activation archive by default.');
+    });
     document.getElementById('btn-identity-registry')?.addEventListener('click', async () => {
       const comps = await window.ForgeDB.getAllComponents();
       const groups = window.AnansiIdentityRegistry.duplicateGroups(comps);
