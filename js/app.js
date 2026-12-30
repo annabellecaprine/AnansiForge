@@ -353,7 +353,7 @@
           ? `<div class="vault-item-scenarios">${comp.scenarios.map(s => `<span class="scenario-pill">${escapeHTML(s)}</span>`).join('')}</div>`
           : '';
 
-        const isDelphiAuditable = ['character', 'scenario', 'organization', 'companion'].includes(comp.category);
+        const isDelphiAuditable = ['character', 'scenario', 'organization', 'institution', 'ensemble', 'companion'].includes(comp.category);
         let delphiBtnHTML = '';
         if (isDelphiAuditable) {
           const dVerdict = comp.delphi?.verdict ? String(comp.delphi.verdict).toUpperCase() : '';
@@ -566,7 +566,7 @@
       if (scenarioFields) scenarioFields.style.display = 'none';
       if (companionFields) companionFields.style.display = 'grid';
       if (orgFields) orgFields.style.display = 'none';
-    } else if (category === 'organization') {
+    } else if (['organization','institution','ensemble'].includes(category)) {
       if (charFields) charFields.style.display = 'none';
       if (scenarioFields) scenarioFields.style.display = 'none';
       if (companionFields) companionFields.style.display = 'none';
@@ -618,7 +618,7 @@
       scenarioRelationships.value = parsed.relationships || '';
       scenarioRules.value = parsed.rules || '';
       scenarioTone.value = parsed.tone || '';
-    } else if (category === 'organization') {
+    } else if (['organization','institution','ensemble'].includes(category)) {
       const parsed = parseOrganizationMarkdown(content);
       orgIdentity.value = parsed.identity || '';
       orgRule.value = parsed.rule || '';
@@ -705,7 +705,7 @@
           compContentInput.value = stitchScenarioMarkdown(sections);
           updateTokenCount();
         }
-      } else if (category === 'organization') {
+      } else if (['organization','institution','ensemble'].includes(category)) {
         const sections = {
           identity: orgIdentity.value,
           rule: orgRule.value,
@@ -920,7 +920,7 @@
     }
 
     const cat = comp.category || compCategorySelect.value || 'character';
-    const isApplicable = cat === 'character' || cat === 'scenario' || cat === 'organization' || cat === 'companion';
+    const isApplicable = cat === 'character' || cat === 'scenario' || ['organization','institution','ensemble'].includes(cat) || cat === 'companion';
 
     if (btnDelphi) btnDelphi.style.display = isApplicable ? 'inline-flex' : 'none';
     if (delphiCard) delphiCard.style.display = isApplicable ? 'block' : 'none';
@@ -1050,7 +1050,7 @@
         if (stitched.trim()) {
           compContentInput.value = stitched;
         }
-      } else if (compCategorySelect.value === 'organization') {
+      } else if (['organization','institution','ensemble'].includes(compCategorySelect.value)) {
         const sections = {
           identity: orgIdentity.value,
           rule: orgRule.value,
@@ -1274,7 +1274,7 @@
           tone: scenarioTone.value
         };
         compContentInput.value = stitchScenarioMarkdown(sections);
-      } else if (category === 'organization') {
+      } else if (['organization','institution','ensemble'].includes(category)) {
         const sections = {
           identity: orgIdentity.value,
           rule: orgRule.value,
@@ -1342,7 +1342,7 @@
           const grid = scenarioTone.closest('.form-grid');
           if (grid) grid.scrollTop = grid.scrollHeight;
         }
-      } else if (category === 'organization') {
+      } else if (['organization','institution','ensemble'].includes(category)) {
         if (orgNotes) {
           orgNotes.focus({ preventScroll: true });
           const grid = orgNotes.closest('.form-grid');
@@ -2871,7 +2871,7 @@
       // Re-render the pipeline steps for the new category, preserving
       // whatever is already ticked where the steps overlap.
       renderEditorPipeline(cat, readEditorPipeline());
-      if (cat === 'character' || cat === 'scenario' || cat === 'companion' || cat === 'organization') {
+      if (cat === 'character' || cat === 'scenario' || cat === 'companion' || ['organization','institution','ensemble'].includes(cat)) {
         editorTabsContainer.style.display = 'flex';
         switchEditorTab('form');
       } else {
