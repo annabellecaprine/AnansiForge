@@ -30,7 +30,7 @@ function buildGalleryTraitProposal(input){
   .map(function(t){return t.long;}).join('; ');
  return {schema:'anansi-cross-pollinator',version:1,source:'forge-character',
   exportedAt:new Date().toISOString(),
-  characters:[{id:(input&&input.id)||'',name:name,
+  characters:[{id:(input&&input.id)||'',name:name,forgeIdentity:(input&&input.forgeIdentity)||null,
    promptProfile:{appearance:prose,signature:(traits.filter(function(t){return t.id==='trait-signature';})[0]||{}).long||'',
     palette:(traits.filter(function(t){return t.id==='trait-palette';})[0]||{}).long||'',
     forms:[{id:'form-base',name:'Base',traits:traits,appearanceProse:prose,
@@ -76,10 +76,12 @@ function wire(){
   if(el)el.addEventListener('input',resetIfSwitched);});
  /* Character switches populate fields programmatically (no input event). */
  setInterval(resetIfSwitched,500);
- btn.addEventListener('click',function(){
+ btn.addEventListener('click',async function(){
   var name=(document.getElementById('comp-name')||{}).value||'';
   var appearance=(document.getElementById('char-appearance')||{}).value||'';
   var proposal=buildGalleryTraitProposal({name:name,appearance:appearance});
+   try{var ids=await window.ForgeDB.getAllIdentities();var m=ids.filter(function(i){return i.name===name;});
+     if(m.length===1)proposal.characters[0].forgeIdentity={uuid:m[0].uuid,slug:m[0].slug};}catch(e){}
   var found=foundTraits(proposal);
   lastKey=currentKey();dirty=true;
   if(!found.length){
