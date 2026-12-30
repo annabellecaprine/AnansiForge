@@ -1775,6 +1775,41 @@
     bindGlobalListeners();
     bindEvents(view);
     await renderCurrentTab();
+    await handleDashboardStoryHandoff();
+  }
+
+
+  async function handleDashboardStoryHandoff() {
+    const params = new URLSearchParams(location.search);
+    const action = params.get('dashboardStoryAction');
+    const storyId = params.get('storyId');
+    if (!action || !storyId) return;
+    params.delete('dashboardStoryAction'); params.delete('storyId');
+    history.replaceState(null, '', `${location.pathname}${params.toString() ? `?${params}` : ''}${location.hash}`);
+    const S = getS(); const state = S?.state || {};
+    const story = (state.allTrackerRecords || []).find(r => r.id === storyId) ||
+      await window.ForgeDB?.getTrackerRecord(storyId);
+    if (!story) { if (typeof showToast === 'function') showToast('Story record not found.', 'error'); return; }
+    if (action === 'create-project') {
+      await window.ProjectAssembler?.createFromStory(storyId);
+      return;
+    }
+    if (action === 'ensemble') {
+      const linkedIds = story.linkedVaultIds || [];
+      const comps = linkedIds.map(id => state.compMap?.get(id)).filter(Boolean);
+      if (!comps.length || !window.DelphiModal?.openEnsemble) {
+        if (typeof showToast === 'function') showToast('No linked Vault assets for Ensemble.', 'error');
+        return;
+      }
+      const mappings = {};
+      comps.forEach(c => { mappings[c.id] = mcEnsembleMappingForCategory(c.category); });
+      window.DelphiModal.openEnsemble({
+        components: comps, mappings, relationships: [], contentOverrides: {},
+        mode: 'assembled', ensembleName: `Story Ensemble: ${story.name || 'Untitled Story'}`,
+        title: `Story Ensemble: ${story.name || 'Untitled Story'}`,
+        scopeLabel: 'Story Ensemble', setSource: 'story', storyId
+      });
+    }
   }
 
   async function openNewReleaseForProject(proj) {
