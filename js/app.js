@@ -3057,7 +3057,8 @@
       const comps = await window.ForgeDB.getAllComponents();
       const identities = await window.ForgeDB.getAllIdentities();
       const tracker = await window.ForgeDB.getAllTrackerRecords().catch(()=>[]);
-      const universeOf = id => { const t = tracker.find(r => r.componentId === id || r.id === id); const c = comps.find(x=>x.id===id); return (t&&t.universe)||(c&&c.universe)||''; };
+      let galleryLinks=[];try{galleryLinks=(JSON.parse(localStorage.getItem('anansi-gallery-identity-links')||'{}').links)||[];}catch(e){}
+      const universeOf = id => { const t = tracker.find(r => r.componentId === id || r.id === id); const c = comps.find(x=>x.id===id); return (c&&c.tracker&&c.tracker.universe)||(t&&t.universe)||(c&&c.universe)||''; };
       const chars = comps.filter(c => c.category === 'character');
       const dupGroups = window.AnansiIdentityRegistry.duplicateGroups(comps);
       const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -3073,7 +3074,7 @@
         const sel = identities.find(i => i.uuid === selectedId);
         panel.innerHTML = '<button id="reg-close" style="float:right">✕ Close</button><h2>🪪 Identity Registry</h2>' +
           (notice ? '<p>✓ ' + esc(notice) + '</p>' : '') +
-          '<p>' + identities.length + ' identities · ' + chars.length + ' characters · ' + dupGroups.length + ' duplicate groups · ' + noMatch().length + ' characters with no identity yet</p>' +
+          '<p>' + identities.length + ' identities · ' + chars.length + ' characters · ' + dupGroups.length + ' duplicate groups · ' + noMatch().length + ' characters with no identity yet · Gallery linked '+galleryLinks.filter(l=>l.forgeUuid).length+'/'+galleryLinks.length+'</p>' +
           '<div style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">' +
           [['identities','People'],['duplicates','Clone groups ('+dupGroups.length+')'],['nomatch','No identity yet ('+noMatch().length+')']].map(([t,label])=>'<button data-tab="'+t+'" class="btn '+(tab===t?'btn-primary':'btn-ghost')+'">'+label+'</button>').join('') +
           '<button id="reg-create" class="btn btn-ghost">Give everyone an identity</button></div>' +
