@@ -3023,6 +3023,7 @@
             '<label>One-way relationship boxes</label><p>Empty boxes acceptable. Never invent every pairing.</p>' +
             (sel.relationshipBoxes || []).map((b,i)=>{const from=comps.find(c=>c.id===b.fromId),to=comps.find(c=>c.id===b.toId);return '<div style="margin:6px 0"><strong>'+esc(from?from.name:b.fromId)+' → '+esc(to?to.name:b.toId)+'</strong> <button data-box-remove="'+i+'">Remove</button><textarea data-box-text="'+i+'" rows="2" style="width:100%">'+esc(b.text||'')+'</textarea></div>';}).join('') +
             '<div style="display:flex;gap:6px;margin:6px 0"><select id="ens-box-from" style="flex:1">'+(sel.members||[]).map(m=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<option value="'+(m.componentId||m.id)+'">'+esc(mc?mc.name:m.componentId)+'</option>';}).join('')+'</select><span>→</span><select id="ens-box-to" style="flex:1">'+(sel.members||[]).map(m=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<option value="'+(m.componentId||m.id)+'">'+esc(mc?mc.name:m.componentId)+'</option>';}).join('')+'</select><button id="ens-box-add">+ Add box</button></div>' +
+            (tab==='institution' ? ['setting','culture','rules','facilities','atmosphere'].map(f=>'<label>'+f+'</label><textarea data-inst-field="'+f+'" rows="2" style="width:100%">'+esc(sel[f]||'')+'</textarea>').join('') : '') +
             '<label>Notes</label><textarea id="ens-notes" rows="4" style="width:100%">' + esc(sel.notes || '') + '</textarea>' +
             '<p><button id="ens-save" class="btn btn-primary">Save</button></p>'
             : '<p>Select a card to edit.</p>') + '</div></div>';
@@ -3044,6 +3045,7 @@
           c.notes = panel.querySelector('#ens-notes').value;
           panel.querySelectorAll('[data-member-role]').forEach(inp=>{if(c.members[Number(inp.dataset.memberRole)])c.members[Number(inp.dataset.memberRole)].role=inp.value;});
           c.memberIds=(c.members||[]).map(m=>m.componentId||m.id);
+          panel.querySelectorAll('[data-inst-field]').forEach(inp=>{c[inp.dataset.instField]=inp.value;});
           panel.querySelectorAll('[data-box-text]').forEach(inp=>{if(c.relationshipBoxes[Number(inp.dataset.boxText)])c.relationshipBoxes[Number(inp.dataset.boxText)].text=inp.value;});
           await window.ForgeDB.saveComponent(c); notice = 'Saved ' + c.name; render(); };
       }
