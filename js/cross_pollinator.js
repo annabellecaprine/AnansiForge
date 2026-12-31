@@ -3,8 +3,8 @@
 (function(root){
 'use strict';
 var TRAITS=[
- ['trait-age','Age',/\b(\d{2,3}\s*(?:years?\s*old|year-old)|adult|middle-aged|elderly|in (?:his|her|their) (?:twenties|thirties|forties|fifties|sixties))\b[^.;]*/i],
- ['trait-skin','Skin',/\b((?:light|medium|dark|deep|pale|fair|olive|tan|brown|black|blue|green|red|grey|gray|golden|silver)[- ](?:skinned|skin|complexion)|(?:skin|complexion|fur|scales?)\b[^.;]*)/i],
+ ['trait-age','Age',/\b(\d{2,3}\s*(?:years?\s*old|year-old)|adult|middle-aged|elderly|older|young|youthful|aged|in (?:his|her|their) (?:twenties|thirties|forties|fifties|sixties))\b[^.;]*/i],
+ ['trait-skin','Skin',/\b((?:light|medium|dark|deep|pale|fair|olive|tan|brown|black|blue|green|red|grey|gray|golden|silver)[- ](?:skinned|skin|complexion)|(?:Black|white|Asian|Latino|Latina|Hispanic|Native American)\s+(?:man|woman|person|male|female)|(?:skin|complexion|fur|scales?)\b[^.;]*)/i],
  ['trait-face','Face',/\b((?:square|angular|round|oval|long|narrow|broad|sharp|soft)[- ](?:jaw|face|cheekbones?)|(?:jaw|cheekbones?|nose|chin|facial features?)\b[^.;]*)/i],
  ['trait-eyes','Eyes',/\b((?:dark |light |bright |deep )?(?:brown|blue|green|hazel|grey|gray|amber|violet|purple|red|gold|black|white)[- ]eyes?|eyes?\b[^.;]*)/i],
  ['trait-hair','Hair',/\b((?:black|brown|blond|blonde|red|auburn|grey|gray|white|silver|blue|green|pink|purple)[- ]hair|hair\b[^.;]*|bald|shaved head)/i],
@@ -26,6 +26,10 @@ function buildGalleryTraitProposal(input){
  var actor=appearance.match(/\b(?:portrayed by|played by|actor anchor:?|resembles)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/);
  if(actor)traits.push({id:'trait-actor-anchor',trait:'Actor anchor',
   short:actor[1],long:actor[1],evidence:[{source:'forge-appearance',quote:clean(actor[0])}]});
+ if(!traits.some(function(t){return t.long;})&&clean(appearance)){
+  traits.push({id:'trait-appearance-prose',trait:'Appearance prose',
+   short:shortOf(appearance),long:clean(appearance),
+   evidence:[{source:'forge-appearance',quote:clean(appearance)}]});}
  var prose=traits.filter(function(t){return t.long&&t.id!=='trait-actor-anchor';})
   .map(function(t){return t.long;}).join('; ');
  return {schema:'anansi-cross-pollinator',version:1,source:'forge-character',
