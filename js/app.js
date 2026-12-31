@@ -3120,7 +3120,9 @@
           const ambiguous=[];
           galleryLinks.filter(l=>!l.forgeUuid).forEach(l=>{
             const cand=identities.filter(i=>parts(i.name).some(p=>parts(l.name).includes(p)));
-            const uniq=[...new Map(cand.map(c=>[norm(c.name),c])).values()];
+            const first=norm(String(l.name).split('/')[0]);
+            const firstCand=cand.filter(c=>norm(String(c.name).split('/')[0])===first);
+            const uniq=[...new Map((firstCand.length?firstCand:cand).map(c=>[norm(c.name),c])).values()];
             if(uniq.length===1) inbox.push({galleryName:l.name,universe:l.universe||'',forgeUuid:uniq[0].uuid});
             else ambiguous.push(l.name+(l.universe?' ('+l.universe+')':'')+': '+(cand.length?cand.map(c=>c.name).join(' | '):'no candidate'));
           });
