@@ -3017,7 +3017,9 @@
             '<label>Name</label><input id="ens-name" value="' + esc(sel.name) + '" style="width:100%;padding:8px">' +
             '<label>Activation</label><select id="ens-activation" style="width:100%;padding:8px">' +
             ['archive','always','mention'].map(a => '<option value="' + a + '"' + ((sel.activation||'archive')===a?' selected':'') + '>' + a + (a==='archive'?' (default)':'') + '</option>').join('') + '</select>' +
-            '<label>Members / associated (by reference)</label><p>' + esc((sel.memberIds || sel.associatedIds || []).length) + ' linked</p>' +
+            '<label>Members / associated (by reference)</label>' +
+            (sel.members || []).map((m,i)=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<div style="display:flex;gap:6px;margin:4px 0"><span style="flex:1">'+esc(mc?mc.name:(m.componentId||m.id))+'</span><input data-member-role="'+i+'" value="'+esc(m.role||'')+'" placeholder="role" style="flex:1"><button data-member-remove="'+i+'">Remove</button></div>';}).join('') +
+            '<div style="display:flex;gap:6px;margin:6px 0"><select id="ens-add-member" style="flex:1">'+comps.filter(c=>c.category==='character').map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('')+'</select><button id="ens-add-btn">+ Add member</button></div>' +
             '<label>Notes</label><textarea id="ens-notes" rows="4" style="width:100%">' + esc(sel.notes || '') + '</textarea>' +
             '<p><button id="ens-save" class="btn btn-primary">Save</button></p>'
             : '<p>Select a card to edit.</p>') + '</div></div>';
@@ -3026,11 +3028,16 @@
         const search = panel.querySelector('#ens-search');
         search.oninput = () => { query = search.value.toLowerCase(); const pos = search.selectionStart; render(); const s2 = panel.querySelector('#ens-search'); s2.focus(); s2.setSelectionRange(pos, pos); };
         panel.querySelectorAll('[data-card]').forEach(card => card.onclick = () => { selectedId = card.dataset.card; render(); });
+        panel.querySelectorAll('[data-member-remove]').forEach(b=>b.onclick=()=>{const c=comps.find(x=>x.id===selectedId);c.members.splice(Number(b.dataset.memberRemove),1);render();});
+        const addBtn=panel.querySelector('#ens-add-btn');
+        if(addBtn)addBtn.onclick=()=>{const c=comps.find(x=>x.id===selectedId);c.members=c.members||[];const id=panel.querySelector('#ens-add-member').value;if(!c.members.some(m=>(m.componentId||m.id)===id))c.members.push({componentId:id,role:''});render();};
         const save = panel.querySelector('#ens-save');
         if (save) save.onclick = async () => { const c = comps.find(x => x.id === selectedId); if (!c) return;
           c.name = panel.querySelector('#ens-name').value.trim() || c.name;
           c.activation = panel.querySelector('#ens-activation').value;
           c.notes = panel.querySelector('#ens-notes').value;
+          panel.querySelectorAll('[data-member-role]').forEach(inp=>{if(c.members[Number(inp.dataset.memberRole)])c.members[Number(inp.dataset.memberRole)].role=inp.value;});
+          c.memberIds=(c.members||[]).map(m=>m.componentId||m.id);
           await window.ForgeDB.saveComponent(c); notice = 'Saved ' + c.name; render(); };
       }
       panel.style.display = 'block'; render();
