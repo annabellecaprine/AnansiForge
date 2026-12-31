@@ -2997,25 +2997,43 @@
     document.getElementById('btn-cover-references')?.addEventListener('click', showCoverReferencesDialog);
     document.getElementById('btn-ensembles')?.addEventListener('click', async () => {
       const comps = await window.ForgeDB.getAllComponents();
-      const ens = comps.filter(c => c.category === 'ensemble');
-      const inst = comps.filter(c => c.category === 'institution');
-      const relChars = comps.filter(c => c.category === 'character' && /relationship/i.test(c.content || ''));
+      const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
       let panel = document.getElementById('ensembles-panel');
-      if (!panel) {
-        panel = document.createElement('div');
-        panel.id = 'ensembles-panel';
-        panel.style.cssText = 'position:fixed;inset:5% 8%;z-index:9999;overflow:auto;background:var(--bg-secondary,#221d30);color:var(--text-primary,#f2eef8);border:1px solid var(--border-color,#3d3552);border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.5)';
-        document.body.appendChild(panel);
+      if (!panel) { panel = document.createElement('div'); panel.id = 'ensembles-panel';
+        panel.style.cssText = 'position:fixed;inset:4% 6%;z-index:9999;overflow:auto;background:var(--bg-secondary,#221d30);color:var(--text-primary,#f2eef8);border:1px solid var(--border-color,#3d3552);border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.5)';
+        document.body.appendChild(panel); }
+      let tab = 'ensemble', selectedId = null, query = '', notice = '';
+      const items = () => comps.filter(c => c.category === tab && c.name.toLowerCase().includes(query));
+      function render() {
+        const list = items(); const sel = comps.find(c => c.id === selectedId);
+        panel.innerHTML = '<button id="ens-close" style="float:right">✕ Close</button><h2>👥 Ensembles &amp; Institutions</h2>' +
+          (notice ? '<p>✓ ' + esc(notice) + '</p>' : '') +
+          '<div style="display:flex;gap:8px;margin:10px 0">' +
+          ['ensemble','institution'].map(t => '<button data-tab="' + t + '" class="btn ' + (tab===t?'btn-primary':'btn-ghost') + '">' + (t==='ensemble'?'👥 Ensembles':'🏛 Institutions') + ' (' + comps.filter(c=>c.category===t).length + ')</button>').join('') + '</div>' +
+          '<input id="ens-search" placeholder="Search…" value="' + esc(query) + '" style="width:100%;padding:8px;margin-bottom:12px">' +
+          '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:14px"><div>' +
+          list.map(c => '<div data-card="' + c.id + '" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px;cursor:pointer;' + (c.id===selectedId?'outline:2px solid var(--accent,#8b7cf6)':'') + '"><strong>' + (tab==='ensemble'?'👥 ':'🏛 ') + esc(c.name) + '</strong><br><span>activation: ' + esc(c.activation || 'archive') + '</span></div>').join('') +
+          '</div><div>' + (sel ?
+            '<label>Name</label><input id="ens-name" value="' + esc(sel.name) + '" style="width:100%;padding:8px">' +
+            '<label>Activation</label><select id="ens-activation" style="width:100%;padding:8px">' +
+            ['archive','always','mention'].map(a => '<option value="' + a + '"' + ((sel.activation||'archive')===a?' selected':'') + '>' + a + (a==='archive'?' (default)':'') + '</option>').join('') + '</select>' +
+            '<label>Members / associated (by reference)</label><p>' + esc((sel.memberIds || sel.associatedIds || []).length) + ' linked</p>' +
+            '<label>Notes</label><textarea id="ens-notes" rows="4" style="width:100%">' + esc(sel.notes || '') + '</textarea>' +
+            '<p><button id="ens-save" class="btn btn-primary">Save</button></p>'
+            : '<p>Select a card to edit.</p>') + '</div></div>';
+        panel.querySelector('#ens-close').onclick = () => panel.style.display = 'none';
+        panel.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; selectedId = null; render(); });
+        const search = panel.querySelector('#ens-search');
+        search.oninput = () => { query = search.value.toLowerCase(); const pos = search.selectionStart; render(); const s2 = panel.querySelector('#ens-search'); s2.focus(); s2.setSelectionRange(pos, pos); };
+        panel.querySelectorAll('[data-card]').forEach(card => card.onclick = () => { selectedId = card.dataset.card; render(); });
+        const save = panel.querySelector('#ens-save');
+        if (save) save.onclick = async () => { const c = comps.find(x => x.id === selectedId); if (!c) return;
+          c.name = panel.querySelector('#ens-name').value.trim() || c.name;
+          c.activation = panel.querySelector('#ens-activation').value;
+          c.notes = panel.querySelector('#ens-notes').value;
+          await window.ForgeDB.saveComponent(c); notice = 'Saved ' + c.name; render(); };
       }
-      const esc = x => String(x).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-      panel.innerHTML = '<button id="ensembles-close" style="float:right">✕ Close</button>' +
-        '<h2>👥 Ensembles (' + ens.length + ')</h2>' +
-        ens.map(c => '<div class="card" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>👥 ' + esc(c.name) + '</strong><br><span>Members + one-way relationship boxes · activation archive</span></div>').join('') +
-        '<h2>🏛 Institutions (' + inst.length + ')</h2>' +
-        inst.map(c => '<div class="card" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>🏛 ' + esc(c.name) + '</strong></div>').join('') +
-        '<p>💬 Characters with relationship material: ' + relChars.length + '</p>';
-      panel.style.display = 'block';
-      document.getElementById('ensembles-close').onclick = () => panel.style.display = 'none';
+      panel.style.display = 'block'; render();
     });
     document.getElementById('btn-identity-registry')?.addEventListener('click', async () => {
       const comps = await window.ForgeDB.getAllComponents();
