@@ -3082,7 +3082,7 @@
           (tab === 'duplicates' ? dupGroups.map(g=>'<div style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>'+esc(g.name)+'</strong> ['+esc(g.slug)+']'+g.members.map((m,mi)=>'<div>• '+esc(m.name)+' — '+(mi===0?'reference copy':esc(m.diff.replace('literal duplicate (checked fields identical)','identical to reference')))+'</div>').join('')+'<p><button data-keep-reps="'+esc(g.slug)+'">Keep all as representations</button> <input data-merge-word="'+esc(g.slug)+'" placeholder="Type MERGE" style="width:110px"> <button data-merge-clones="'+esc(g.slug)+'">Merge clones (keep first)</button></p></div>').join('') || '<p>✓ No duplicate groups.</p>'
           : tab === 'gallery' ? galleryLinks.filter(l=>!l.forgeUuid).slice(0,150).map(l=>{const norm=n=>String(n).toLowerCase().replace(/\([^)]*\)/g,'').replace(/["“”]/g,'').trim();
           const parts=n=>String(n).split('/').map(norm).filter(Boolean);
-          const cand=identities.filter(i=>parts(i.name).some(p=>parts(l.name).includes(p)));return '<div style="padding:8px;margin:6px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px">🕸️ '+esc(l.name)+(l.universe?' · '+esc(l.universe):'')+' — '+(cand.length===1?'1 exact candidate':cand.length>1?cand.length+' candidates (ambiguous): '+esc(cand.map(c=>c.name).join(' | ')):'no exact candidate')+'</div>';}).join('')
+          const cand=identities.filter(i=>parts(i.name).some(p=>parts(l.name).includes(p)));return '<div style="padding:8px;margin:6px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px">🕸️ '+esc(l.name)+(l.universe?' · '+esc(l.universe):'')+' — '+(cand.length?cand.map(c=>'<button data-link-gallery="'+esc(l.name)+'|'+esc(l.universe||'')+'|'+c.uuid+'">Link: '+esc(c.name)+'</button>').join(' '):'no exact candidate')+'</div>';}).join('')
           : tab === 'nomatch' ? noMatch().slice(0,100).map(c=>'<div style="padding:8px;margin:6px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px">🕸️ '+esc(c.name)+'</div>').join('')
           : '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:14px"><div>' +
             list.slice(0,100).map(i=>'<div data-card="'+i.uuid+'" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px;cursor:pointer;'+(i.uuid===selectedId?'outline:2px solid var(--accent,#8b7cf6)':'')+'">'+(i.galleryProfileId?'🖼 ':'🕸️ ')+'<strong>'+esc(i.name)+'</strong><br><span>'+esc(i.slug)+' · '+(i.componentIds||[]).length+' linked'+((i.componentIds||[]).map(universeOf).filter(Boolean).length?' · '+esc([...new Set((i.componentIds||[]).map(universeOf).filter(Boolean))].join(', ')):'')+'</span></div>').join('') +
@@ -3109,6 +3109,10 @@
           await window.ForgeDB.deleteIdentity(selectedId);
           const idx=identities.findIndex(i=>i.uuid===selectedId);if(idx>=0)identities.splice(idx,1);
           selectedId=null;notice='Identity deleted. Components kept.';render();};
+        panel.querySelectorAll('[data-link-gallery]').forEach(b=>b.onclick=()=>{const [galleryName,universe,forgeUuid]=b.dataset.linkGallery.split('|');
+          let inbox=[];try{inbox=JSON.parse(localStorage.getItem('anansi-identity-link-inbox')||'[]');}catch(e){}
+          inbox.push({galleryName,universe,forgeUuid});localStorage.setItem('anansi-identity-link-inbox',JSON.stringify(inbox));
+          notice='Link queued for '+galleryName+' — save in Gallery to apply.';render();});
         panel.querySelector('#reg-create').onclick = async () => {
           const missing = chars.filter(c => !linkedIds().has(c.id));
           if (!missing.length) { notice = 'No missing identities.'; render(); return; }
