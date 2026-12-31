@@ -3064,33 +3064,33 @@
         panel.style.cssText = 'position:fixed;inset:4% 6%;z-index:9999;overflow:auto;background:var(--bg-secondary,#221d30);color:var(--text-primary,#f2eef8);border:1px solid var(--border-color,#3d3552);border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.5)';
         document.body.appendChild(panel); }
       let tab = 'identities', selectedId = null, query = '', notice = '';
-      const linkedIds = new Set(identities.flatMap(i => i.componentIds || []));
-      const noMatch = chars.filter(c => !linkedIds.has(c.id));
+      const linkedIds = () => new Set(identities.flatMap(i => i.componentIds || []));
+      const noMatch = () => chars.filter(c => !linkedIds().has(c.id));
       function render() {
         const list = identities.filter(i => i.name.toLowerCase().includes(query));
         const sel = identities.find(i => i.uuid === selectedId);
         panel.innerHTML = '<button id="reg-close" style="float:right">✕ Close</button><h2>🪪 Identity Registry</h2>' +
           (notice ? '<p>✓ ' + esc(notice) + '</p>' : '') +
-          '<p>' + identities.length + ' identities · ' + chars.length + ' characters · ' + dupGroups.length + ' duplicate groups · ' + noMatch.length + ' unlinked characters</p>' +
+          '<p>' + identities.length + ' identities · ' + chars.length + ' characters · ' + dupGroups.length + ' duplicate groups · ' + noMatch().length + ' characters with no identity yet</p>' +
           '<div style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">' +
-          [['identities','Identities'],['duplicates','Duplicates ('+dupGroups.length+')'],['nomatch','Unlinked ('+noMatch.length+')']].map(([t,label])=>'<button data-tab="'+t+'" class="btn '+(tab===t?'btn-primary':'btn-ghost')+'">'+label+'</button>').join('') +
-          '<button id="reg-create" class="btn btn-ghost">Create missing identities</button></div>' +
-          '<input id="reg-search" placeholder="Search identities…" value="' + esc(query) + '" style="width:100%;padding:8px;margin-bottom:12px">' +
+          [['identities','People'],['duplicates','Clone groups ('+dupGroups.length+')'],['nomatch','No identity yet ('+noMatch().length+')']].map(([t,label])=>'<button data-tab="'+t+'" class="btn '+(tab===t?'btn-primary':'btn-ghost')+'">'+label+'</button>').join('') +
+          '<button id="reg-create" class="btn btn-ghost">Give everyone an identity</button></div>' +
+          '<input id="reg-search" placeholder="Search people…" value="' + esc(query) + '" style="width:100%;padding:8px;margin-bottom:12px">' +
           (tab === 'duplicates' ? dupGroups.map(g=>'<div style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>'+esc(g.name)+'</strong> ['+esc(g.slug)+']'+g.members.map(m=>'<div>• '+esc(m.name)+' — '+esc(m.diff)+'</div>').join('')+'<p>Typed MERGE only. No auto-merge ever.</p></div>').join('') || '<p>✓ No duplicate groups.</p>'
-          : tab === 'nomatch' ? noMatch.slice(0,100).map(c=>'<div style="padding:8px;margin:6px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px">🕸️ '+esc(c.name)+'</div>').join('')
+          : tab === 'nomatch' ? noMatch().slice(0,100).map(c=>'<div style="padding:8px;margin:6px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px">🕸️ '+esc(c.name)+'</div>').join('')
           : '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:14px"><div>' +
             list.slice(0,100).map(i=>'<div data-card="'+i.uuid+'" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px;cursor:pointer;'+(i.uuid===selectedId?'outline:2px solid var(--accent,#8b7cf6)':'')+'">'+(i.galleryProfileId?'🖼 ':'🕸️ ')+'<strong>'+esc(i.name)+'</strong><br><span>'+esc(i.slug)+' · '+(i.componentIds||[]).length+' linked</span></div>').join('') +
-            '</div><div>' + (sel ? '<strong>'+esc(sel.name)+'</strong><p>UUID: '+esc(sel.uuid)+'<br>Slug: '+esc(sel.slug)+'</p><p>Linked components: '+(sel.componentIds||[]).map(id=>{const c=comps.find(x=>x.id===id);return esc(c?c.name:id);}).join(', ')+'</p><p>Representations: '+esc((sel.representations||[]).length)+'</p><p>Profile picture: '+(sel.galleryProfileId?'🖼 linked':'🕸️ none yet')+'</p>' : '<p>Select an identity.</p>') + '</div></div>');
+            '</div><div>' + (sel ? '<strong>'+esc(sel.name)+'</strong><p>UUID: '+esc(sel.uuid)+'<br>Slug: '+esc(sel.slug)+'</p><p>Linked components: '+(sel.componentIds||[]).map(id=>{const c=comps.find(x=>x.id===id);return esc(c?c.name:id);}).join(', ')+'</p><p>Representations: '+esc((sel.representations||[]).length)+'</p><p>Profile picture: '+(sel.galleryProfileId?'🖼 linked':'🕸️ none yet')+'</p>' : '<p>Select a person.</p>') + '</div></div>');
         panel.querySelector('#reg-close').onclick = () => panel.style.display = 'none';
         panel.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
         const search = panel.querySelector('#reg-search');
         search.oninput = () => { query = search.value.toLowerCase(); const pos = search.selectionStart; render(); const s2 = panel.querySelector('#reg-search'); s2.focus(); s2.setSelectionRange(pos, pos); };
         panel.querySelectorAll('[data-card]').forEach(card => card.onclick = () => { selectedId = card.dataset.card; render(); });
         panel.querySelector('#reg-create').onclick = async () => {
-          const missing = chars.filter(c => !linkedIds.has(c.id));
+          const missing = chars.filter(c => !linkedIds().has(c.id));
           if (!missing.length) { notice = 'No missing identities.'; render(); return; }
           if (!confirm('Create ' + missing.length + ' missing identity record(s)? Additive, no auto-merge.')) return;
-          for (const c of missing) { const idn = window.AnansiIdentityRegistry.newIdentity(c.name); idn.componentIds = [c.id]; await window.ForgeDB.saveIdentity(idn); identities.push(idn); linkedIds.add(c.id); }
+          for (const c of missing) { const idn = window.AnansiIdentityRegistry.newIdentity(c.name); idn.componentIds = [c.id]; await window.ForgeDB.saveIdentity(idn); identities.push(idn);  }
           notice = 'Created ' + missing.length + ' identity record(s).'; render(); };
       }
       panel.style.display = 'block'; render();
