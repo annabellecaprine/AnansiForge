@@ -3076,7 +3076,7 @@
           [['identities','People'],['duplicates','Clone groups ('+dupGroups.length+')'],['nomatch','No identity yet ('+noMatch().length+')']].map(([t,label])=>'<button data-tab="'+t+'" class="btn '+(tab===t?'btn-primary':'btn-ghost')+'">'+label+'</button>').join('') +
           '<button id="reg-create" class="btn btn-ghost">Give everyone an identity</button></div>' +
           '<input id="reg-search" placeholder="Search people…" value="' + esc(query) + '" style="width:100%;padding:8px;margin-bottom:12px">' +
-          (tab === 'duplicates' ? dupGroups.map(g=>'<div style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>'+esc(g.name)+'</strong> ['+esc(g.slug)+']'+g.members.map(m=>'<div>• '+esc(m.name)+' — '+esc(m.diff)+'</div>').join('')+'<p>Typed MERGE only. No auto-merge ever.</p></div>').join('') || '<p>✓ No duplicate groups.</p>'
+          (tab === 'duplicates' ? dupGroups.map(g=>'<div style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>'+esc(g.name)+'</strong> ['+esc(g.slug)+']'+g.members.map(m=>'<div>• '+esc(m.name)+' — '+esc(m.diff)+'</div>').join('')+'<p><button data-keep-reps="'+esc(g.slug)+'">Keep all as representations</button> <input data-merge-word="'+esc(g.slug)+'" placeholder="Type MERGE" style="width:110px"> <button data-merge-clones="'+esc(g.slug)+'">Merge clones (keep first)</button></p></div>').join('') || '<p>✓ No duplicate groups.</p>'
           : tab === 'nomatch' ? noMatch().slice(0,100).map(c=>'<div style="padding:8px;margin:6px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px">🕸️ '+esc(c.name)+'</div>').join('')
           : '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:14px"><div>' +
             list.slice(0,100).map(i=>'<div data-card="'+i.uuid+'" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px;cursor:pointer;'+(i.uuid===selectedId?'outline:2px solid var(--accent,#8b7cf6)':'')+'">'+(i.galleryProfileId?'🖼 ':'🕸️ ')+'<strong>'+esc(i.name)+'</strong><br><span>'+esc(i.slug)+' · '+(i.componentIds||[]).length+' linked</span></div>').join('') +
@@ -3086,6 +3086,18 @@
         const search = panel.querySelector('#reg-search');
         search.oninput = () => { query = search.value.toLowerCase(); const pos = search.selectionStart; render(); const s2 = panel.querySelector('#reg-search'); s2.focus(); s2.setSelectionRange(pos, pos); };
         panel.querySelectorAll('[data-card]').forEach(card => card.onclick = () => { selectedId = card.dataset.card; render(); });
+        panel.querySelectorAll('[data-keep-reps]').forEach(b=>b.onclick=async()=>{const g=dupGroups.find(x=>x.slug===b.dataset.keepReps);if(!g)return;
+          let idn=identities.find(i=>i.slug===g.slug)||identities.find(i=>(i.componentIds||[]).includes(g.members[0].id));
+          if(!idn){idn=window.AnansiIdentityRegistry.newIdentity(g.name);identities.push(idn);}
+          idn.componentIds=[...new Set([...(idn.componentIds||[]),...g.members.map(m=>m.id)])];
+          idn.representations=g.members.map(m=>({componentId:m.id,label:m.name}));
+          await window.ForgeDB.saveIdentity(idn);notice=g.name+': kept '+g.members.length+' as representations of one person.';render();});
+        panel.querySelectorAll('[data-merge-clones]').forEach(b=>b.onclick=async()=>{const g=dupGroups.find(x=>x.slug===b.dataset.mergeClones);if(!g)return;
+          const word=panel.querySelector('[data-merge-word="'+g.slug+'"]').value.trim();
+          if(word!=='MERGE'){notice='Type MERGE to merge '+g.name+' clones.';render();return;}
+          if(!confirm('Merge '+g.name+': keep first, delete '+(g.members.length-1)+' clone(s)? Backup first recommended.'))return;
+          for(const m of g.members.slice(1))await window.ForgeDB.deleteComponent(m.id);
+          notice=g.name+' merged. Reload panel for fresh counts.';render();});
         panel.querySelector('#reg-create').onclick = async () => {
           const missing = chars.filter(c => !linkedIds().has(c.id));
           if (!missing.length) { notice = 'No missing identities.'; render(); return; }
