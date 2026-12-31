@@ -1832,15 +1832,22 @@
       if (comps.some(c => c.category === 'initial_message')) pipeline.initialMessage = true;
     }
 
+    // Carry Story/Project context: scheduling must not drop universe,
+    // tags, notes, priority, or the originating Story link.
+    let story = null;
+    if (proj.originStoryId) {
+      try { story = await window.ForgeDB.getTrackerRecord(proj.originStoryId); } catch (e) {}
+    }
     const rec = {
       assetType: 'release',
       name: proj.name || 'New Release',
       projectId: proj.id,
-      universe: '',
+      sourceStoryId: proj.originStoryId || null,
+      universe: proj.universe || story?.universe || '',
       project: proj.name || '',
-      priority: null,
-      tags: [],
-      notes: '',
+      priority: story?.priority ?? proj.priority ?? null,
+      tags: [...(story?.tags || proj.tags || [])],
+      notes: story?.notes || proj.notes || '',
       pipeline
     };
 
