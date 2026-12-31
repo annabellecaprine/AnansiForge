@@ -3077,7 +3077,7 @@
           '<p>' + identities.length + ' identities · ' + chars.length + ' characters · ' + dupGroups.length + ' duplicate groups · ' + noMatch().length + ' characters with no identity yet · Gallery linked '+galleryLinks.filter(l=>l.forgeUuid).length+'/'+galleryLinks.length+'</p>' +
           '<div style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">' +
           [['identities','People'],['duplicates','Clone groups ('+dupGroups.length+')'],['nomatch','No identity yet ('+noMatch().length+')'],['gallery','Gallery unlinked ('+galleryLinks.filter(l=>!l.forgeUuid).length+')']].map(([t,label])=>'<button data-tab="'+t+'" class="btn '+(tab===t?'btn-primary':'btn-ghost')+'">'+label+'</button>').join('') +
-          '<button id="reg-create" class="btn btn-ghost">Give everyone an identity</button></div>' +
+          '<button id="reg-create" class="btn btn-ghost">Give everyone an identity</button> <button id="reg-consolidate" class="btn btn-ghost">Consolidate Gallery links (one-time)</button></div>' +
           '<input id="reg-search" placeholder="Search people…" value="' + esc(query) + '" style="width:100%;padding:8px;margin-bottom:12px">' +
           (tab === 'duplicates' ? dupGroups.map(g=>'<div style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>'+esc(g.name)+'</strong> ['+esc(g.slug)+']'+g.members.map((m,mi)=>'<div>• '+esc(m.name)+' — '+(mi===0?'reference copy':esc(m.diff.replace('literal duplicate (checked fields identical)','identical to reference')))+'</div>').join('')+'<p><button data-keep-reps="'+esc(g.slug)+'">Keep all as representations</button> <input data-merge-word="'+esc(g.slug)+'" placeholder="Type MERGE" style="width:110px"> <button data-merge-clones="'+esc(g.slug)+'">Merge clones (keep first)</button></p></div>').join('') || '<p>✓ No duplicate groups.</p>'
           : tab === 'gallery' ? galleryLinks.filter(l=>!l.forgeUuid).slice(0,150).map(l=>{const norm=n=>String(n).toLowerCase().replace(/\([^)]*\)/g,'').replace(/["“”]/g,'').trim();
@@ -3113,6 +3113,20 @@
           let inbox=[];try{inbox=JSON.parse(localStorage.getItem('anansi-identity-link-inbox')||'[]');}catch(e){}
           inbox.push({galleryName,universe,forgeUuid});localStorage.setItem('anansi-identity-link-inbox',JSON.stringify(inbox));
           notice='Link queued for '+galleryName+' — save in Gallery to apply.';render();});
+        panel.querySelector('#reg-consolidate').onclick = () => {
+          const norm=n=>String(n).toLowerCase().replace(/\([^)]*\)/g,'').replace(/["“”]/g,'').trim();
+          const parts=n=>String(n).split('/').map(norm).filter(Boolean);
+          let inbox=[];try{inbox=JSON.parse(localStorage.getItem('anansi-identity-link-inbox')||'[]');}catch(e){}
+          const ambiguous=[];
+          galleryLinks.filter(l=>!l.forgeUuid).forEach(l=>{
+            const cand=identities.filter(i=>parts(i.name).some(p=>parts(l.name).includes(p)));
+            const uniq=[...new Map(cand.map(c=>[norm(c.name),c])).values()];
+            if(uniq.length===1) inbox.push({galleryName:l.name,universe:l.universe||'',forgeUuid:uniq[0].uuid});
+            else ambiguous.push(l.name+(l.universe?' ('+l.universe+')':'')+': '+(cand.length?cand.map(c=>c.name).join(' | '):'no candidate'));
+          });
+          localStorage.setItem('anansi-identity-link-inbox',JSON.stringify(inbox));
+          notice='Queued '+inbox.length+' clear links. Ambiguous ('+ambiguous.length+'): '+ambiguous.join('; ');
+          render(); };
         panel.querySelector('#reg-create').onclick = async () => {
           const missing = chars.filter(c => !linkedIds().has(c.id));
           if (!missing.length) { notice = 'No missing identities.'; render(); return; }
