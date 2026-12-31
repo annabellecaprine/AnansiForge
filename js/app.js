@@ -338,14 +338,6 @@
 
         const pinIcon = isPinned ? `<span class="pin-badge" title="Pinned">📌</span>` : '';
 
-        // 1.8: migration-audit marker — shows until the record has been
-        // individually saved since the overhaul went live. Dormant (no
-        // go-live set) shows nothing.
-        const needsMigrationIcon = window.ForgeDB?.isOverhaulAudited && !window.ForgeDB.isOverhaulAudited(comp);
-        const migrationBadge = needsMigrationIcon
-          ? `<span class="migration-badge" title="Not yet updated since the overhaul — open and save to mark it audited">🕐</span>`
-          : '';
-
         const lineageLabel = comp.lineage
           ? `<span class="vault-item-lineage">🔗 ${escapeHTML(comp.lineage)}</span>`
           : '<span></span>';
@@ -369,7 +361,7 @@
 
         item.innerHTML = `
           <div class="vault-item-header">
-            <span class="vault-item-name" title="${escapeHTML(comp.name)}">${pinIcon}${migrationBadge}${escapeHTML(comp.name)}</span>
+            <span class="vault-item-name" title="${escapeHTML(comp.name)}">${pinIcon}${escapeHTML(comp.name)}</span>
             <div style="display:flex; gap:4px; align-items:center;">
               ${templateBadge}
               <span class="vault-item-category ${comp.category}">${comp.category}</span>
