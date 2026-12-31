@@ -3076,7 +3076,7 @@
           [['identities','People'],['duplicates','Clone groups ('+dupGroups.length+')'],['nomatch','No identity yet ('+noMatch().length+')']].map(([t,label])=>'<button data-tab="'+t+'" class="btn '+(tab===t?'btn-primary':'btn-ghost')+'">'+label+'</button>').join('') +
           '<button id="reg-create" class="btn btn-ghost">Give everyone an identity</button></div>' +
           '<input id="reg-search" placeholder="Search people…" value="' + esc(query) + '" style="width:100%;padding:8px;margin-bottom:12px">' +
-          (tab === 'duplicates' ? dupGroups.map(g=>'<div style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>'+esc(g.name)+'</strong> ['+esc(g.slug)+']'+g.members.map(m=>'<div>• '+esc(m.name)+' — '+esc(m.diff)+'</div>').join('')+'<p><button data-keep-reps="'+esc(g.slug)+'">Keep all as representations</button> <input data-merge-word="'+esc(g.slug)+'" placeholder="Type MERGE" style="width:110px"> <button data-merge-clones="'+esc(g.slug)+'">Merge clones (keep first)</button></p></div>').join('') || '<p>✓ No duplicate groups.</p>'
+          (tab === 'duplicates' ? dupGroups.map(g=>'<div style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>'+esc(g.name)+'</strong> ['+esc(g.slug)+']'+g.members.map((m,mi)=>'<div>• '+esc(m.name)+' — '+(mi===0?'reference copy':esc(m.diff.replace('literal duplicate (checked fields identical)','identical to reference')))+'</div>').join('')+'<p><button data-keep-reps="'+esc(g.slug)+'">Keep all as representations</button> <input data-merge-word="'+esc(g.slug)+'" placeholder="Type MERGE" style="width:110px"> <button data-merge-clones="'+esc(g.slug)+'">Merge clones (keep first)</button></p></div>').join('') || '<p>✓ No duplicate groups.</p>'
           : tab === 'nomatch' ? noMatch().slice(0,100).map(c=>'<div style="padding:8px;margin:6px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px">🕸️ '+esc(c.name)+'</div>').join('')
           : '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:14px"><div>' +
             list.slice(0,100).map(i=>'<div data-card="'+i.uuid+'" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px;cursor:pointer;'+(i.uuid===selectedId?'outline:2px solid var(--accent,#8b7cf6)':'')+'">'+(i.galleryProfileId?'🖼 ':'🕸️ ')+'<strong>'+esc(i.name)+'</strong><br><span>'+esc(i.slug)+' · '+(i.componentIds||[]).length+' linked</span></div>').join('') +
@@ -3098,6 +3098,11 @@
           if(!confirm('Merge '+g.name+': keep first, delete '+(g.members.length-1)+' clone(s)? Backup first recommended.'))return;
           for(const m of g.members.slice(1))await window.ForgeDB.deleteComponent(m.id);
           notice=g.name+' merged. Reload panel for fresh counts.';render();});
+        const delBtn=panel.querySelector('#reg-delete');
+        if(delBtn)delBtn.onclick=async()=>{if(panel.querySelector('#reg-delete-word').value.trim()!=='DELETE'){notice='Type DELETE to delete identity.';render();return;}
+          await window.ForgeDB.deleteIdentity(selectedId);
+          const idx=identities.findIndex(i=>i.uuid===selectedId);if(idx>=0)identities.splice(idx,1);
+          selectedId=null;notice='Identity deleted. Components kept.';render();};
         panel.querySelector('#reg-create').onclick = async () => {
           const missing = chars.filter(c => !linkedIds().has(c.id));
           if (!missing.length) { notice = 'No missing identities.'; render(); return; }

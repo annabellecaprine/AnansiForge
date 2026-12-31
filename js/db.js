@@ -2272,6 +2272,11 @@
     const tx = db.transaction('identities', 'readonly');
     return (await promisify(tx.objectStore('identities').getAll())) || [];
   }
+  async function deleteIdentity(uuid) {
+    const db = await initDB();
+    const tx = db.transaction('identities', 'readwrite');
+    await promisify(tx.objectStore('identities').delete(uuid));
+  }
   async function saveIdentity(identity) {
     const db = await initDB();
     const tx = db.transaction('identities', 'readwrite');
@@ -2282,6 +2287,7 @@
   window.ForgeDB = {
     getAllIdentities,
     saveIdentity,
+    deleteIdentity,
     generateId,
     initDB,
     getAllComponents,
