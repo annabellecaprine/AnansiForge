@@ -11,11 +11,13 @@
     const style = document.createElement('style');
     style.id = 'template-editor-styles';
     style.textContent = `
-      .template-editor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
-      .template-editor-field{display:flex;flex-direction:column;gap:6px}
+      .template-editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+      @media (max-width:900px){.template-editor-grid{grid-template-columns:minmax(0,1fr)}}
+      .template-editor-field{display:flex;flex-direction:column;gap:6px;min-width:0}
       .template-editor-field.wide{grid-column:1/-1}
-      .template-editor-label{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:600}
-      .template-editor-badge{font-size:.72rem;border:1px solid currentColor;border-radius:999px;padding:1px 7px}
+      .template-editor-label{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;font-weight:600;min-height:1.6em}
+      .template-editor-label>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .template-editor-badge{font-size:.72rem;border:1px solid currentColor;border-radius:999px;padding:1px 7px;white-space:nowrap;flex:none}
       .template-editor-help,.template-editor-summary{font-size:.8rem;color:var(--text-muted,#aaa);line-height:1.4}
       .template-editor-divider{grid-column:1/-1;border-top:1px solid var(--border-color,#555);padding-top:10px;font-size:1.05rem;font-weight:700}
       .template-editor-notice{grid-column:1/-1;border:1px solid currentColor;border-radius:10px;padding:10px 12px;line-height:1.45}
@@ -42,7 +44,7 @@
     const isNotes = element.type === 'notes';
     const value = isNotes ? (state.notes || {})[element.id] : (state.fields || {})[element.id];
     const rows = ROWS[element.size] || ROWS.medium;
-    const wide = element.size === 'large' || element.size === 'extra-large' ? ' wide' : '';
+    const wide = isNotes || element.size === 'large' || element.size === 'extra-large' ? ' wide' : '';
     const badge = element.delphiApproved ? '<span class="template-editor-badge">✓ Delphi Approved</span>' : '';
     const typeBadge = element.type !== 'text'
       ? `<span class="template-editor-badge">${escapeHTML(element.type)}</span>` : '';
