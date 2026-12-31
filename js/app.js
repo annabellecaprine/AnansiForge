@@ -3055,36 +3055,46 @@
     });
     document.getElementById('btn-identity-registry')?.addEventListener('click', async () => {
       const comps = await window.ForgeDB.getAllComponents();
-      const groups = window.AnansiIdentityRegistry.duplicateGroups(comps);
-      const lines = groups.length ? groups.map(g =>
-        g.name + '  [' + g.slug + ']\n' + g.members.map(m => '  • ' + m.name + ' — ' + m.diff).join('\n')).join('\n\n')
-        : 'No duplicate character groups found.';
-      const orgs = comps.filter(c => (c.category || c.type) === 'organization');
-      const orgKinds = orgs.map(o => o.name + ' → ' + (o.orgKind || window.AnansiIdentityRegistry.classifyOrg(o.name)));
-      if (orgs.length && confirm('🏛 Orgs split proposal (' + orgs.length + ')\n\n' + orgKinds.join('\n') + '\n\nSave orgKind (institution vs ensemble)? Editable later, nothing deleted.')) {
-        for (const o of orgs) { o.orgKind = o.orgKind || window.AnansiIdentityRegistry.classifyOrg(o.name); o.category = o.orgKind; await window.ForgeDB.saveComponent(o); }
-        alert('✓ orgKind saved on ' + orgs.length + ' orgs.');
+      const identities = await window.ForgeDB.getAllIdentities();
+      const chars = comps.filter(c => c.category === 'character');
+      const dupGroups = window.AnansiIdentityRegistry.duplicateGroups(comps);
+      const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+      let panel = document.getElementById('registry-panel');
+      if (!panel) { panel = document.createElement('div'); panel.id = 'registry-panel';
+        panel.style.cssText = 'position:fixed;inset:4% 6%;z-index:9999;overflow:auto;background:var(--bg-secondary,#221d30);color:var(--text-primary,#f2eef8);border:1px solid var(--border-color,#3d3552);border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.5)';
+        document.body.appendChild(panel); }
+      let tab = 'identities', selectedId = null, query = '', notice = '';
+      const linkedIds = new Set(identities.flatMap(i => i.componentIds || []));
+      const noMatch = chars.filter(c => !linkedIds.has(c.id));
+      function render() {
+        const list = identities.filter(i => i.name.toLowerCase().includes(query));
+        const sel = identities.find(i => i.uuid === selectedId);
+        panel.innerHTML = '<button id="reg-close" style="float:right">✕ Close</button><h2>🪪 Identity Registry</h2>' +
+          (notice ? '<p>✓ ' + esc(notice) + '</p>' : '') +
+          '<p>' + identities.length + ' identities · ' + chars.length + ' characters · ' + dupGroups.length + ' duplicate groups · ' + noMatch.length + ' unlinked characters</p>' +
+          '<div style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">' +
+          [['identities','Identities'],['duplicates','Duplicates ('+dupGroups.length+')'],['nomatch','Unlinked ('+noMatch.length+')']].map(([t,label])=>'<button data-tab="'+t+'" class="btn '+(tab===t?'btn-primary':'btn-ghost')+'">'+label+'</button>').join('') +
+          '<button id="reg-create" class="btn btn-ghost">Create missing identities</button></div>' +
+          '<input id="reg-search" placeholder="Search identities…" value="' + esc(query) + '" style="width:100%;padding:8px;margin-bottom:12px">' +
+          (tab === 'duplicates' ? dupGroups.map(g=>'<div style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px"><strong>'+esc(g.name)+'</strong> ['+esc(g.slug)+']'+g.members.map(m=>'<div>• '+esc(m.name)+' — '+esc(m.diff)+'</div>').join('')+'<p>Typed MERGE only. No auto-merge ever.</p></div>').join('') || '<p>✓ No duplicate groups.</p>'
+          : tab === 'nomatch' ? noMatch.slice(0,100).map(c=>'<div style="padding:8px;margin:6px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px">🕸️ '+esc(c.name)+'</div>').join('')
+          : '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:14px"><div>' +
+            list.slice(0,100).map(i=>'<div data-card="'+i.uuid+'" style="padding:10px;margin:8px 0;border:1px solid var(--border-color,#3d3552);border-radius:10px;cursor:pointer;'+(i.uuid===selectedId?'outline:2px solid var(--accent,#8b7cf6)':'')+'">'+(i.galleryProfileId?'🖼 ':'🕸️ ')+'<strong>'+esc(i.name)+'</strong><br><span>'+esc(i.slug)+' · '+(i.componentIds||[]).length+' linked</span></div>').join('') +
+            '</div><div>' + (sel ? '<strong>'+esc(sel.name)+'</strong><p>UUID: '+esc(sel.uuid)+'<br>Slug: '+esc(sel.slug)+'</p><p>Linked components: '+(sel.componentIds||[]).map(id=>{const c=comps.find(x=>x.id===id);return esc(c?c.name:id);}).join(', ')+'</p><p>Representations: '+esc((sel.representations||[]).length)+'</p><p>Profile picture: '+(sel.galleryProfileId?'🖼 linked':'🕸️ none yet')+'</p>' : '<p>Select an identity.</p>') + '</div></div>');
+        panel.querySelector('#reg-close').onclick = () => panel.style.display = 'none';
+        panel.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+        const search = panel.querySelector('#reg-search');
+        search.oninput = () => { query = search.value.toLowerCase(); const pos = search.selectionStart; render(); const s2 = panel.querySelector('#reg-search'); s2.focus(); s2.setSelectionRange(pos, pos); };
+        panel.querySelectorAll('[data-card]').forEach(card => card.onclick = () => { selectedId = card.dataset.card; render(); });
+        panel.querySelector('#reg-create').onclick = async () => {
+          const missing = chars.filter(c => !linkedIds.has(c.id));
+          if (!missing.length) { notice = 'No missing identities.'; render(); return; }
+          if (!confirm('Create ' + missing.length + ' missing identity record(s)? Additive, no auto-merge.')) return;
+          for (const c of missing) { const idn = window.AnansiIdentityRegistry.newIdentity(c.name); idn.componentIds = [c.id]; await window.ForgeDB.saveIdentity(idn); identities.push(idn); linkedIds.add(c.id); }
+          notice = 'Created ' + missing.length + ' identity record(s).'; render(); };
       }
-      const existing = await window.ForgeDB.getAllIdentities();
-      const glance = existing.slice(0, 30).map(i => '🕸️ ' + i.name + ' [' + i.slug + ']').join('\n');
-      if (existing.length && !confirm('🪪 Registry at-a-glance (' + existing.length + ' identities)\n🕸️ = blank profile until Gallery link confirmed\n\n' + glance + (existing.length > 30 ? '\n… +' + (existing.length - 30) + ' more' : '') + '\n\nContinue to duplicate review / create missing?')) return;
-      const chars = comps.filter(c => (c.category || c.type) === 'character');
-      if (confirm('🪪 Identity Registry\n\nIdentities: ' + existing.length + ' · Characters: ' + chars.length +
-        '\nDuplicate groups (exact name): ' + groups.length + '\n\n' + lines +
-        '\n\nCreate missing identity records (slug+UUID, additive, no auto-merge)?')) {
-        const linked = new Set(existing.flatMap(i => i.componentIds || []));
-        let created = 0;
-        for (const c of chars) {
-          if (linked.has(c.id)) continue;
-          const idn = window.AnansiIdentityRegistry.newIdentity(c.name);
-          idn.componentIds = [c.id];
-          await window.ForgeDB.saveIdentity(idn);
-          created++;
-        }
-        alert('✓ Created ' + created + ' identity record(s). Duplicates untouched.');
-      }
+      panel.style.display = 'block'; render();
     });
-
     // API Test Connection
     document.getElementById('btn-test-api').addEventListener('click', testApiConnection);
 
