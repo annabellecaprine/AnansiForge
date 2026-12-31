@@ -539,11 +539,129 @@
 
   // --- Component Editor ---
 
+
+  // --- Phase E dual-read template editor ---
+  let editingComponentSnapshot = null;
+  let templateSession = null;
+
+  function setTemplateEditorStatus(message) {
+    const el = document.getElementById('template-editor-status');
+    if (!el) return;
+    el.textContent = message || '';
+    el.style.display = message ? 'block' : 'none';
+  }
+
+  function templateEditorMount() {
+    return document.getElementById('template-editor-mount');
+  }
+
+  function syncTemplateMirror() {
+    if (!templateSession || !templateSession.active) return compContentInput.value;
+    const C = window.AnansiTemplateConversion;
+    const mirror = C.generatedMirror(templateSession.state, templateSession.template);
+    compContentInput.value = mirror;
+    templateSession.lastMirror = mirror;
+    templateSession.rawEdited = false;
+    updateTokenCount();
+    return mirror;
+  }
+
+  function renderTemplateSession() {
+    if (!templateSession || !templateSession.active) return false;
+    window.AnansiTemplateEditor.render(templateEditorMount(), {
+      template: templateSession.template,
+      state: templateSession.state,
+      component: editingComponentSnapshot,
+      conversion: window.AnansiTemplateConversion,
+      onChange: () => {
+        editorIsDirty = true;
+        syncTemplateMirror();
+        setTemplateEditorStatus('● Unsaved template changes. Save to Vault writes template data and the generated content mirror.');
+      }
+    });
+    return true;
+  }
+
+  function ensureTemplateSession(category, content, options = {}) {
+    const C = window.AnansiTemplateConversion;
+    const mount = templateEditorMount();
+    try {
+      if (!C || !window.AnansiTemplateEditor || !mount) throw new Error('Template editor module unavailable.');
+      const snapshot = options.snapshot !== undefined ? options.snapshot : editingComponentSnapshot;
+      const entryType = C.entryTypeForCategory(category, snapshot);
+      const rawShape = (() => {
+        try { return localStorage.getItem(C.SAVED_SHAPE_KEY); } catch (e) { return null; }
+      })();
+      const resolved = C.resolveShapeState(rawShape);
+      const template = C.ENTRY_TYPES.includes(entryType) ? resolved.state.templates[entryType] : null;
+      const prior = options.preservePrior && templateSession ? templateSession.state : null;
+      const contentChanged = templateSession && content !== undefined && content !== templateSession.lastMirror;
+      let state;
+      if (options.forceSnapshot) {
+        state = C.createEditorState(snapshot || { category, content: content || '' }, template);
+      } else if (options.forceContent || !templateSession || templateSession.category !== category || contentChanged) {
+        state = C.reparseRawState(snapshot, category, content || '', template, prior);
+      } else {
+        state = templateSession.state;
+      }
+      templateSession = {
+        active: true, category, entryType, template, state,
+        source: resolved.source, warnings: resolved.warnings,
+        lastMirror: templateSession && !options.forceSnapshot && !options.forceContent && !contentChanged
+          ? templateSession.lastMirror : C.generatedMirror(state, template),
+        rawEdited: false
+      };
+      renderTemplateSession();
+      const notices = [...resolved.warnings];
+      if (state.unknownFieldIds.length || state.unknownNoteIds.length) {
+        notices.push('⚠ Unknown template fields preserved; see the form notice.');
+      } else if (state.rawPopulated) {
+        notices.push('⚠ Raw field populated; unmapped content is preserved verbatim.');
+      }
+      setTemplateEditorStatus(notices.length
+        ? notices.join(' ')
+        : `✓ Template form ready (${resolved.source}). Opening does not write; Save writes template data plus the content mirror.`);
+      return true;
+    } catch (error) {
+      console.error('Template editor unavailable; using static form fallback:', error);
+      templateSession = { active: false, category };
+      if (mount) mount.style.display = 'none';
+      setTemplateEditorStatus(`⚠ Template editor unavailable (${error.message}). Static form fallback is active; no template data will be written by this fallback.`);
+      return false;
+    }
+  }
+
+  function reparseTemplateRawIfEdited() {
+    if (!templateSession || !templateSession.active) return false;
+    if (!templateSession.rawEdited) return false;
+    const C = window.AnansiTemplateConversion;
+    templateSession.state = C.reparseRawState(
+      editingComponentSnapshot, compCategorySelect.value, compContentInput.value,
+      templateSession.template, templateSession.state);
+    templateSession.lastMirror = C.generatedMirror(templateSession.state, templateSession.template);
+    templateSession.rawEdited = false;
+    renderTemplateSession();
+    return true;
+  }
+
+  compContentInput.addEventListener('input', () => {
+    if (templateSession && templateSession.active && compContentInput.value !== templateSession.lastMirror) {
+      templateSession.rawEdited = true;
+    }
+  });
+
   function toggleFormFields(category) {
     const charFields = document.getElementById('char-form-fields');
     const scenarioFields = document.getElementById('scenario-form-fields');
     const companionFields = document.getElementById('companion-form-fields');
     const orgFields = document.getElementById('org-form-fields');
+    const templateMount = templateEditorMount();
+    if (templateSession && templateSession.active) {
+      [charFields, scenarioFields, companionFields, orgFields].forEach(el => { if (el) el.style.display = 'none'; });
+      if (templateMount) templateMount.style.display = 'block';
+      return;
+    }
+    if (templateMount) templateMount.style.display = 'none';
     if (category === 'character') {
       if (charFields) charFields.style.display = 'grid';
       if (scenarioFields) scenarioFields.style.display = 'none';
@@ -579,6 +697,10 @@
   }
 
   function populateStructuredFormFromRaw(category, content) {
+    if (ensureTemplateSession(category, content, { forceContent: true, preservePrior: true })) {
+      toggleFormFields(category);
+      return;
+    }
     if (category === 'character') {
       const parsed = parseCharacterMarkdown(content);
       charIdentity.value = parsed.identity || '';
@@ -635,11 +757,17 @@
   // Helper to switch editor panes
   function switchEditorTab(tabName) {
     const category = compCategorySelect.value;
-    toggleFormFields(category);
-
     if (tabName === 'form') {
-      // Sync raw -> structured fields
-      populateStructuredFormFromRaw(category, compContentInput.value);
+      if (templateSession && templateSession.active && templateSession.category === category) {
+        reparseTemplateRawIfEdited();
+        renderTemplateSession();
+      } else {
+        ensureTemplateSession(category, compContentInput.value, { preservePrior: true });
+      }
+      toggleFormFields(category);
+      if (!templateSession || !templateSession.active) {
+        populateStructuredFormFromRaw(category, compContentInput.value);
+      }
 
       tabEditorRaw.classList.remove('active');
       tabEditorForm.classList.add('active');
@@ -647,8 +775,10 @@
       editorFormPane.style.display = 'block';
       activeEditorTab = 'form';
     } else {
-      // Sync structured fields -> raw content textarea
-      if (category === 'character') {
+      toggleFormFields(category);
+      if (templateSession && templateSession.active) {
+        syncTemplateMirror();
+      } else if (category === 'character') {
         const sections = {
           identity: charIdentity.value,
           version: charVersion.value,
@@ -773,6 +903,8 @@
 
   async function openComponentEditor(id = null) {
     editingComponentId = id;
+    editingComponentSnapshot = null;
+    templateSession = null;
     // A stub is consumed only by the editor session opened for it. Any
     // later direct editor open starts clean, so an abandoned stub build
     // cannot delete the stub or stamp its metadata onto another component.
@@ -815,6 +947,7 @@
     if (id) {
       const comp = await window.ForgeDB.getComponent(id);
       if (comp) {
+        editingComponentSnapshot = comp;
         compNameInput.value = comp.name;
         compContentInput.value = comp.content;
         compCategorySelect.value = comp.category;
@@ -869,10 +1002,11 @@
     const btnHistory = document.getElementById('btn-version-history');
     if (btnHistory) btnHistory.style.display = id ? 'inline-flex' : 'none';
 
-    if (['character', 'scenario', 'companion', 'organization'].includes(compCategorySelect.value)) {
-      editorTabsContainer.style.display = 'flex';
-      switchEditorTab('form');
-    }
+    ensureTemplateSession(compCategorySelect.value, compContentInput.value, {
+      snapshot: editingComponentSnapshot, forceSnapshot: true
+    });
+    editorTabsContainer.style.display = 'flex';
+    switchEditorTab('form');
 
     showView('editor-view');
     editorIsDirty = false;  // fresh open — nothing changed yet
@@ -999,8 +1133,10 @@
   }
 
   async function saveComponentForm() {
-    // Sync structured tab fields to compContentInput if form is active
-    if (activeEditorTab === 'form') {
+    if (templateSession && templateSession.active) {
+      if (activeEditorTab === 'raw') reparseTemplateRawIfEdited();
+      syncTemplateMirror();
+    } else if (activeEditorTab === 'form') {
       if (compCategorySelect.value === 'character') {
         const sections = {
           identity: charIdentity.value,
@@ -1077,6 +1213,7 @@
     const name = compNameInput.value.trim();
     const content = compContentInput.value.trim();
     if (!name || !content) {
+      setTemplateEditorStatus('✗ Save refused: Name and generated Content are required. Notes alone do not compile into Content.');
       showToast('Name and Content are required fields.', 'error');
       return;
     }
@@ -1130,7 +1267,7 @@
     const pipelineFromForm = readEditorPipeline();
     if (Object.keys(pipelineFromForm).length > 0) trackerPatch.pipeline = pipelineFromForm;
 
-    const record = {
+    let record = {
       id: editingComponentId,
       name,
       content,
@@ -1142,6 +1279,17 @@
       lorebookKeys,
       tracker: trackerPatch
     };
+    if (templateSession && templateSession.active) {
+      // Re-read before writing so structured members/relationships or
+      // Phase C fields edited in their own surfaces are never clobbered
+      // by the editor-open snapshot.
+      const freshExisting = editingComponentId
+        ? await window.ForgeDB.getComponent(editingComponentId)
+        : editingComponentSnapshot;
+      record = window.AnansiTemplateConversion.buildSavePayload(
+        freshExisting || editingComponentSnapshot, templateSession.state, templateSession.template, record);
+      record.id = editingComponentId;
+    }
 
     try {
       const saved = await window.ForgeDB.saveComponent(record);
@@ -1180,12 +1328,18 @@
           return;
         }
       }
+      editingComponentSnapshot = saved;
+      if (templateSession && templateSession.active) {
+        ensureTemplateSession(saved.category, saved.content, { snapshot: saved, forceSnapshot: true });
+        setTemplateEditorStatus(`✓ Saved "${name}" with template data and generated content mirror.`);
+      }
       editorIsDirty = false;  // saved — clear dirty flag
       showToast(`Component "${name}" saved!`, 'success');
       showView('welcome-view');
       refreshVaultList();
     } catch (err) {
       console.error(err);
+      setTemplateEditorStatus(`✗ Save failed: ${err.message || err}. Your editor changes remain unsaved.`);
       showToast('Failed to save component', 'error');
     }
   }
@@ -1264,7 +1418,10 @@
 
     // Sync form content first
     const category = compCategorySelect.value;
-    if (activeEditorTab === 'form') {
+    if (templateSession && templateSession.active) {
+      if (activeEditorTab === 'raw') reparseTemplateRawIfEdited();
+      syncTemplateMirror();
+    } else if (activeEditorTab === 'form') {
       if (category === 'character') {
         const sections = {
           identity: charIdentity.value,
@@ -1333,6 +1490,10 @@
     const variantRecord = {
       name: variantName.trim(),
       content,
+      ...(templateSession && templateSession.active ? {
+        templateData: window.AnansiTemplateConversion.buildTemplateData(
+          templateSession.state, templateSession.template)
+      } : {}),
       category,
       lineage: originalLineage,
       scenarios,
@@ -2906,13 +3067,10 @@
       // Re-render the pipeline steps for the new category, preserving
       // whatever is already ticked where the steps overlap.
       renderEditorPipeline(cat, readEditorPipeline());
-      if (cat === 'character' || cat === 'scenario' || cat === 'companion' || ['organization','institution','ensemble'].includes(cat)) {
-        editorTabsContainer.style.display = 'flex';
-        switchEditorTab('form');
-      } else {
-        editorTabsContainer.style.display = 'none';
-        switchEditorTab('raw');
-      }
+      if (templateSession && templateSession.active && activeEditorTab === 'form') syncTemplateMirror();
+      ensureTemplateSession(cat, compContentInput.value, { forceContent: true, preservePrior: true });
+      editorTabsContainer.style.display = 'flex';
+      switchEditorTab('form');
       if (editingComponentId) {
         window.ForgeDB.getComponent(editingComponentId).then(c => {
           if (c) {
@@ -3251,30 +3409,27 @@
       compCategorySelect.value = targetCategory;
 
       // Sync both the Structured Form inputs AND Raw Markdown textarea so whichever tab is active updates immediately
-      toggleFormFields(targetCategory);
       populateStructuredFormFromRaw(targetCategory, targetContent);
-      if (targetCategory === 'character' || targetCategory === 'scenario') {
-        editorTabsContainer.style.display = 'flex';
-      } else {
-        editorTabsContainer.style.display = 'none';
-        tabEditorForm.classList.remove('active');
-        tabEditorRaw.classList.add('active');
-        editorFormPane.style.display = 'none';
-        editorRawPane.style.display = 'block';
-        activeEditorTab = 'raw';
-      }
+      editorTabsContainer.style.display = 'flex';
+      switchEditorTab('form');
       updateTokenCount();
 
       // Persist the restored version immediately to IndexedDB
       const existingComp = await window.ForgeDB.getComponent(editingComponentId);
       if (existingComp) {
-        const saved = await window.ForgeDB.saveComponent({
-          ...existingComp,
+        const restorePatch = {
           id: editingComponentId,
           name: targetName,
           content: targetContent,
           category: targetCategory
-        });
+        };
+        const restoreRecord = templateSession && templateSession.active
+          ? window.AnansiTemplateConversion.buildSavePayload(
+              existingComp, templateSession.state, templateSession.template, restorePatch)
+          : { ...existingComp, ...restorePatch };
+        const saved = await window.ForgeDB.saveComponent(restoreRecord);
+        editingComponentSnapshot = saved;
+        setTemplateEditorStatus(`✓ Restored version saved for "${targetName}" with template data reparsed from restored content.`);
         editorIsDirty = false;
         const modifiedEl = document.getElementById('comp-modified-at');
         if (modifiedEl && saved.modifiedAt) {
@@ -3510,9 +3665,12 @@
               const el = document.getElementById('comp-category');
               if (el) {
                 el.value = prefill.category;
+                ensureTemplateSession(prefill.category, compContentInput.value, {
+                  forceContent: true, preservePrior: true
+                });
                 // Sync the form/raw panes to the prefilled category and
                 // parse the draft content into the structured fields.
-                if (['character', 'scenario', 'companion', 'organization', 'institution', 'ensemble'].includes(prefill.category)) {
+                if (prefill.category) {
                   editorTabsContainer.style.display = 'flex';
                   switchEditorTab('form');
                 } else {

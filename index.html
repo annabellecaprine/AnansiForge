@@ -429,6 +429,9 @@
               <button type="button" id="tab-editor-raw" class="editor-tab-btn">Raw Markdown / W++</button>
             </div>
 
+            <div id="template-editor-status" role="status" aria-live="polite"
+              style="display:none; margin-bottom:12px; padding:10px 12px; border:1px solid currentColor; border-radius:10px; line-height:1.45;"></div>
+
             <!-- TAB 1: RAW CODE -->
             <div id="editor-raw-pane" class="editor-pane" style="display:block;">
               <div class="form-group">
@@ -441,6 +444,7 @@
 
             <!-- TAB 2: STRUCTURED FORM -->
             <div id="editor-form-pane" class="editor-pane" style="display:none;">
+              <div id="template-editor-mount" style="display:none;"></div>
               <!-- Character Form Fields Wrapper — Template V2 (Bradley's 12-field version).
                    All fields are optional: brief or omitted when they add nothing.
                    Raw Markdown / W++ tab remains available at all times. -->
@@ -1418,7 +1422,9 @@
   <script src="js/modals/delphi_modal.js?v=19.9"></script>
   <script src="js/mission-control.js?v=20.5"></script>
   <script src="js/omni-search.js?v=17.2"></script>
-  <script src="js/app.js?v=19.37"></script>
+  <script src="js/template_conversion.js?v=1"></script>
+  <script src="js/template_editor.js?v=1"></script>
+  <script src="js/app.js?v=19.38"></script>
   <!-- UNIVERSE MANAGER MODAL -->
   <div id="mc-universe-manager-modal" class="mc-modal-overlay hidden">
     <div class="mc-modal" style="max-width:900px; height:80vh; display:flex; flex-direction:column;">
