@@ -419,7 +419,9 @@
         : renderStructured(value);
       if (cleanBody(rendered)) parts.push(`## ${element.label}\n\n${rendered.trim()}`);
     });
-    if (cleanBody(record.versionTag)) parts.push(`## Version Tag\n\n${cleanBody(record.versionTag)}`);
+    // Version Tag is record metadata (templateData.versionTag), never generated
+    // content: emitting it here duplicated it in the mirror/export while the
+    // Raw field correctly did not show it.
     if (cleanBody(record.raw)) parts.push(text(record.raw).trimEnd());
     return parts.join('\n\n');
   }

@@ -50,6 +50,9 @@ state = C.createEditorState({
     notes: { 'AF-UNKNOWN-NOTE': 'Keep note.' }, raw: 'Raw verbatim.', versionTag: 'CW' }
 }, charTemplate);
 assert.strictEqual(state.fields['ACS-CHAR-IDENTITY'], 'JSON wins.');
+mirror = C.generatedMirror(state, charTemplate);
+assert.ok(!mirror.includes('Version Tag'), 'version tag metadata not generated into mirror');
+assert.ok(!mirror.includes('CW'), 'version tag value not duplicated in mirror');
 assert.deepStrictEqual(state.unknownFieldIds, ['AF-UNKNOWN']);
 assert.deepStrictEqual(state.unknownNoteIds, ['AF-UNKNOWN-NOTE']);
 assert.strictEqual(state.rawPopulated, true);
