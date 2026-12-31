@@ -3025,6 +3025,7 @@
             '<div style="display:flex;gap:6px;margin:6px 0"><select id="ens-box-from" style="flex:1">'+(sel.members||[]).map(m=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<option value="'+(m.componentId||m.id)+'">'+esc(mc?mc.name:m.componentId)+'</option>';}).join('')+'</select><span>→</span><select id="ens-box-to" style="flex:1">'+(sel.members||[]).map(m=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<option value="'+(m.componentId||m.id)+'">'+esc(mc?mc.name:m.componentId)+'</option>';}).join('')+'</select><button id="ens-box-add">+ Add box</button></div>' +
             (tab==='institution' ? ['setting','culture','rules','facilities','atmosphere'].map(f=>'<label>'+f+'</label><textarea data-inst-field="'+f+'" rows="2" style="width:100%">'+esc(sel[f]||'')+'</textarea>').join('') : '') +
             '<label>Notes</label><textarea id="ens-notes" rows="4" style="width:100%">' + esc(sel.notes || '') + '</textarea>' +
+            (sel.content ? '<label>Existing content (org-era, read-only check)</label><textarea rows="6" readonly style="width:100%">'+esc(sel.content)+'</textarea><p>'+esc(String(sel.content).length)+' chars preserved in content field.</p>' : '<p>No content field on this record.</p>') +
             '<p><button id="ens-save" class="btn btn-primary">Save</button></p>'
             : '<p>Select a card to edit.</p>') + '</div></div>';
         panel.querySelector('#ens-close').onclick = () => panel.style.display = 'none';
