@@ -3025,7 +3025,7 @@
             '<div style="display:flex;gap:6px;margin:6px 0"><select id="ens-box-from" style="flex:1">'+(sel.members||[]).map(m=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<option value="'+(m.componentId||m.id)+'">'+esc(mc?mc.name:m.componentId)+'</option>';}).join('')+'</select><span>→</span><select id="ens-box-to" style="flex:1">'+(sel.members||[]).map(m=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<option value="'+(m.componentId||m.id)+'">'+esc(mc?mc.name:m.componentId)+'</option>';}).join('')+'</select><button id="ens-box-add">+ Add box</button></div>' +
             (tab==='institution' ? ['setting','culture','rules','facilities','atmosphere'].map(f=>'<label>'+f+'</label><textarea data-inst-field="'+f+'" rows="2" style="width:100%">'+esc(sel[f]||'')+'</textarea>').join('') : '') +
             '<label>Notes</label><textarea id="ens-notes" rows="4" style="width:100%">' + esc(sel.notes || '') + '</textarea>' +
-            '<label>All text fields on record (read-only check)</label>' + Object.entries(sel).filter(([k,v])=>typeof v==='string'&&v.length>20).map(([k,v])=>'<p><strong>'+esc(k)+'</strong> ('+v.length+' chars)</p><textarea rows="4" readonly style="width:100%">'+esc(v)+'</textarea>').join('') + (Object.values(sel).some(v=>typeof v==='string'&&v.length>20)?'':'<p>No long text fields on this record.</p>') +
+            '<label>Content</label><textarea id="ens-content" rows="10" style="width:100%">' + esc(sel.content || '') + '</textarea>' +
             '<p><button id="ens-save" class="btn btn-primary">Save</button></p>'
             : '<p>Select a card to edit.</p>') + '</div></div>';
         panel.querySelector('#ens-close').onclick = () => panel.style.display = 'none';
@@ -3044,6 +3044,7 @@
           c.name = panel.querySelector('#ens-name').value.trim() || c.name;
           c.activation = panel.querySelector('#ens-activation').value;
           c.notes = panel.querySelector('#ens-notes').value;
+          c.content = panel.querySelector('#ens-content').value;
           panel.querySelectorAll('[data-member-role]').forEach(inp=>{if(c.members[Number(inp.dataset.memberRole)])c.members[Number(inp.dataset.memberRole)].role=inp.value;});
           c.memberIds=(c.members||[]).map(m=>m.componentId||m.id);
           panel.querySelectorAll('[data-inst-field]').forEach(inp=>{c[inp.dataset.instField]=inp.value;});
