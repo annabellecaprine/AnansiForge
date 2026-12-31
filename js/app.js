@@ -3020,6 +3020,9 @@
             '<label>Members / associated (by reference)</label>' +
             (sel.members || []).map((m,i)=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<div style="display:flex;gap:6px;margin:4px 0"><span style="flex:1">'+esc(mc?mc.name:(m.componentId||m.id))+'</span><input data-member-role="'+i+'" value="'+esc(m.role||'')+'" placeholder="role" style="flex:1"><button data-member-remove="'+i+'">Remove</button></div>';}).join('') +
             '<div style="display:flex;gap:6px;margin:6px 0"><select id="ens-add-member" style="flex:1">'+comps.filter(c=>c.category==='character').map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('')+'</select><button id="ens-add-btn">+ Add member</button></div>' +
+            '<label>One-way relationship boxes</label><p>Empty boxes acceptable. Never invent every pairing.</p>' +
+            (sel.relationshipBoxes || []).map((b,i)=>{const from=comps.find(c=>c.id===b.fromId),to=comps.find(c=>c.id===b.toId);return '<div style="margin:6px 0"><strong>'+esc(from?from.name:b.fromId)+' → '+esc(to?to.name:b.toId)+'</strong> <button data-box-remove="'+i+'">Remove</button><textarea data-box-text="'+i+'" rows="2" style="width:100%">'+esc(b.text||'')+'</textarea></div>';}).join('') +
+            '<div style="display:flex;gap:6px;margin:6px 0"><select id="ens-box-from" style="flex:1">'+(sel.members||[]).map(m=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<option value="'+(m.componentId||m.id)+'">'+esc(mc?mc.name:m.componentId)+'</option>';}).join('')+'</select><span>→</span><select id="ens-box-to" style="flex:1">'+(sel.members||[]).map(m=>{const mc=comps.find(c=>c.id===(m.componentId||m.id));return '<option value="'+(m.componentId||m.id)+'">'+esc(mc?mc.name:m.componentId)+'</option>';}).join('')+'</select><button id="ens-box-add">+ Add box</button></div>' +
             '<label>Notes</label><textarea id="ens-notes" rows="4" style="width:100%">' + esc(sel.notes || '') + '</textarea>' +
             '<p><button id="ens-save" class="btn btn-primary">Save</button></p>'
             : '<p>Select a card to edit.</p>') + '</div></div>';
@@ -3031,6 +3034,9 @@
         panel.querySelectorAll('[data-member-remove]').forEach(b=>b.onclick=()=>{const c=comps.find(x=>x.id===selectedId);c.members.splice(Number(b.dataset.memberRemove),1);render();});
         const addBtn=panel.querySelector('#ens-add-btn');
         if(addBtn)addBtn.onclick=()=>{const c=comps.find(x=>x.id===selectedId);c.members=c.members||[];const id=panel.querySelector('#ens-add-member').value;if(!c.members.some(m=>(m.componentId||m.id)===id))c.members.push({componentId:id,role:''});render();};
+        panel.querySelectorAll('[data-box-remove]').forEach(b=>b.onclick=()=>{const c=comps.find(x=>x.id===selectedId);c.relationshipBoxes.splice(Number(b.dataset.boxRemove),1);render();});
+        const boxAdd=panel.querySelector('#ens-box-add');
+        if(boxAdd)boxAdd.onclick=()=>{const c=comps.find(x=>x.id===selectedId);c.relationshipBoxes=c.relationshipBoxes||[];c.relationshipBoxes.push({fromId:panel.querySelector('#ens-box-from').value,toId:panel.querySelector('#ens-box-to').value,text:''});render();};
         const save = panel.querySelector('#ens-save');
         if (save) save.onclick = async () => { const c = comps.find(x => x.id === selectedId); if (!c) return;
           c.name = panel.querySelector('#ens-name').value.trim() || c.name;
@@ -3038,6 +3044,7 @@
           c.notes = panel.querySelector('#ens-notes').value;
           panel.querySelectorAll('[data-member-role]').forEach(inp=>{if(c.members[Number(inp.dataset.memberRole)])c.members[Number(inp.dataset.memberRole)].role=inp.value;});
           c.memberIds=(c.members||[]).map(m=>m.componentId||m.id);
+          panel.querySelectorAll('[data-box-text]').forEach(inp=>{if(c.relationshipBoxes[Number(inp.dataset.boxText)])c.relationshipBoxes[Number(inp.dataset.boxText)].text=inp.value;});
           await window.ForgeDB.saveComponent(c); notice = 'Saved ' + c.name; render(); };
       }
       panel.style.display = 'block'; render();
