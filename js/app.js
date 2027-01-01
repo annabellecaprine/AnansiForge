@@ -3706,9 +3706,19 @@
               const el = document.getElementById('comp-category');
               if (el) {
                 el.value = prefill.category;
-                ensureTemplateSession(prefill.category, compContentInput.value, {
-                  forceContent: true, preservePrior: true
-                });
+                if (prefill.templateData) {
+                  // E7 AI Forge draft: field-ID templateData wins over
+                  // re-parsing the mirror, so Notes/custom fields survive.
+                  ensureTemplateSession(prefill.category, compContentInput.value, {
+                    forceSnapshot: true,
+                    snapshot: { category: prefill.category, name: prefill.name || '',
+                      content: compContentInput.value, templateData: prefill.templateData }
+                  });
+                } else {
+                  ensureTemplateSession(prefill.category, compContentInput.value, {
+                    forceContent: true, preservePrior: true
+                  });
+                }
                 // Sync the form/raw panes to the prefilled category and
                 // parse the draft content into the structured fields.
                 if (prefill.category) {

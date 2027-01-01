@@ -982,6 +982,179 @@
   }
 
 
+
+  // --- E7: Delphi field map + AI Forge field guidance/draft mapping ---
+  function templateFromShape(shape, entryType) {
+    if (!shape) return ENTRY_TYPES.includes(entryType) ? defaultTemplate(entryType) : null;
+    if (Array.isArray(shape.elements)) return shape;
+    const state = shape.templates ? resolveShapeState(shape).state : null;
+    const type = entryType || shape.entryType;
+    return state && ENTRY_TYPES.includes(type) ? state.templates[type] : null;
+  }
+
+  function shapeForCategory(category, shapeState, component) {
+    const entryType = entryTypeForCategory(category, component);
+    const state = resolveShapeState(shapeState === undefined ? null : shapeState).state;
+    return { entryType, template: ENTRY_TYPES.includes(entryType) ? state.templates[entryType] : null, state };
+  }
+
+  // Field map for Delphi: every shape field plus missing standard boxes,
+  // keyed by stable ID so renamed labels still map. Status is present
+  // (value), empty (in shape, unfilled), or missing (standard box deleted
+  // from the shape). Notes/Raw included; delphiApproved flags standard.
+  function templateFieldMap(component, shapeState) {
+    const source = component || {};
+    const { entryType, template } = shapeForCategory(source.category, shapeState, source);
+    if (!template) {
+      return [{ id: RAW_ID, label: 'Raw', type: 'raw', delphiApproved: true,
+        status: cleanBody(source.content) ? 'present' : 'empty', standardLabel: 'Raw', renamed: false, custom: false }];
+    }
+    const state = createEditorState(source, template);
+    const defaults = new Map(defaultTemplate(entryType).elements
+      .filter(el => el.kind === 'field').map(el => [el.id, el]));
+    const valueOf = el => el.type === 'notes' ? state.notes[el.id]
+      : el.type === 'raw' ? state.raw : state.fields[el.id];
+    const hasValue = value => Boolean(cleanBody(renderStructured(value)) || cleanBody(fieldText(value)));
+    const map = template.elements.filter(el => el && el.kind === 'field').map(el => {
+      const def = defaults.get(el.id);
+      return {
+        id: el.id, label: el.label, type: el.type,
+        delphiApproved: Boolean(el.delphiApproved),
+        status: hasValue(valueOf(el)) ? 'present' : 'empty',
+        standardLabel: def ? def.label : null,
+        renamed: Boolean(def && def.label !== el.label),
+        custom: !def
+      };
+    });
+    map.push({ id: RAW_ID, label: (template.raw && template.raw.label) || 'Raw', type: 'raw',
+      delphiApproved: true, status: cleanBody(state.raw) ? 'present' : 'empty',
+      standardLabel: 'Raw', renamed: false, custom: false });
+    const presentIds = new Set(map.map(f => f.id));
+    defaults.forEach(def => {
+      if (def.delphiApproved && def.type !== 'notes' && !presentIds.has(def.id)) {
+        map.push({ id: def.id, label: def.label, type: def.type, delphiApproved: true,
+          status: 'missing', standardLabel: def.label, renamed: false, custom: false });
+      }
+    });
+    return map;
+  }
+
+  // Prompt context for Delphi. Empty string when the template is complete
+  // with default labels and no custom fields, so complete-record prompts
+  // (calibration pair) stay byte-identical. Otherwise lists standard
+  // boxes by ID+label; missing = Template incomplete, do your best.
+  function delphiFieldMapContext(component, shapeState) {
+    const map = templateFieldMap(component, shapeState);
+    const missing = map.filter(f => f.status === 'missing');
+    const renamed = map.filter(f => f.renamed);
+    const custom = map.filter(f => f.custom);
+    if (!missing.length && !renamed.length && !custom.length) return '';
+    const lines = ['[TEMPLATE FIELD MAP]',
+      'Fields are identified by stable ID; labels may be renamed by the author. ' +
+      'Map each heading in the definition to its field ID below before judging what is present or absent.'];
+    map.forEach(f => {
+      const standard = f.delphiApproved ? 'Delphi Approved' : 'custom/private';
+      const renamedNote = f.renamed ? ` (standard label: ${f.standardLabel})` : '';
+      lines.push(`- ${f.id} "${f.label}"${renamedNote} [${f.type}, ${standard}] — ${f.status}`);
+    });
+    if (missing.length) {
+      lines.push(`Template incomplete: missing Delphi Approved boxes: ${missing.map(f => `${f.label} (${f.id})`).join(', ')}. ` +
+        'Do your best with what you see; do not treat a missing standard box as a character defect by itself.');
+    }
+    lines.push('Private Notes are never part of the definition and their absence is not a finding.');
+    return lines.join('\n');
+  }
+
+  // Guidance summary for AI Forge: current shape fields with IDs, types,
+  // guidance, special-type rules, Raw/Notes rules, Delphi Approved marks.
+  function buildFieldGuidanceSummary(shape, entryType) {
+    const template = templateFromShape(shape, entryType);
+    if (!template) {
+      return 'This asset type is Raw-only: draft verbatim markdown in "draft.fields" under "ACS-RAW".';
+    }
+    const lines = [
+      `Template shape for "${template.entryType}" — draft JSON keyed by field ID in "draft.fields". ` +
+      'Use these exact IDs; labels are the author\'s current names for each box.',
+      'Omit a field entirely when it adds nothing; never invent filler. ' +
+      'Unknown IDs are preserved verbatim in Raw, so do not invent IDs.'
+    ];
+    template.elements.forEach(el => {
+      if (!el) return;
+      if (el.kind === 'divider') { lines.push(`(divider: ${el.label})`); return; }
+      if (el.kind !== 'field') return;
+      const marks = [];
+      if (el.delphiApproved) marks.push('Delphi Approved');
+      if (SPECIAL_TYPES.includes(el.type)) marks.push(`special type: ${el.type}`);
+      if (el.type === 'notes') marks.push('private Notes: never compiled or exported');
+      if (el.type === 'members') marks.push('structured member references; draft prose names only, UUIDs are picked by the author');
+      lines.push(`- "${el.id}" ${el.label} [${el.type}${marks.length ? '; ' + marks.join('; ') : ''}]` +
+        (el.guidance ? `: ${el.guidance}` : ''));
+    });
+    lines.push(`- "${RAW_ID}" Raw [raw; Delphi Approved]: verbatim markdown escape hatch, always at the bottom; ` +
+      'use only for material that fits no field.');
+    lines.push('Notes fields are private working notes and are excluded from the compiled content.');
+    return lines.join('\n');
+  }
+
+  // Map an AI Forge draft into templateData + generated mirror.
+  // Draft shapes: {fields:{id:value}, raw, notes:{id:value}}, a flat
+  // id->value object, or legacy {content: markdown headings}. Unknown
+  // field IDs dump to Raw verbatim; Notes-type values go to notes and
+  // stay out of the mirror. Legacy heading drafts parse as before.
+  function mapDraftToTemplateData(draft, shape, entryType) {
+    const template = templateFromShape(shape, entryType);
+    const source = draft || {};
+    const type = template ? template.entryType : (entryType || 'character');
+    if (!template) {
+      const raw = text(source.raw || source.content ||
+        (source.fields && source.fields[RAW_ID]) || '');
+      const state = { entryType: type, fields: {}, notes: {}, raw, structuredFieldIds: [] };
+      return { templateData: buildTemplateData(state, null), content: raw.trimEnd(),
+        unknownFieldIds: [], rawPopulated: Boolean(cleanBody(raw)), source: 'raw-only' };
+    }
+    const hasFields = source.fields && typeof source.fields === 'object' && !Array.isArray(source.fields);
+    if (!hasFields && cleanBody(source.content)) {
+      const parsed = parseLegacyComponent(
+        { category: type, name: source.name || '', content: text(source.content) }, template);
+      const state = { entryType: type, fields: clone(parsed.fields), notes: clone(parsed.notes),
+        raw: parsed.raw, versionTag: parsed.metadata.versionTag || null, structuredFieldIds: [] };
+      const templateData = buildTemplateData(state, template);
+      return { templateData, content: generatedMirror(state, template),
+        unknownFieldIds: [], rawPopulated: templateData.rawPopulated, source: 'legacy-headings' };
+    }
+    const draftFields = hasFields ? source.fields : source;
+    const byId = new Map(template.elements.filter(el => el && el.kind === 'field').map(el => [el.id, el]));
+    const state = { entryType: type, fields: {}, notes: {}, raw: text(source.raw), structuredFieldIds: [] };
+    const unknownFieldIds = [];
+    const rawParts = cleanBody(state.raw) ? [text(state.raw).trimEnd()] : [];
+    const put = (id, value) => {
+      if (value === undefined || value === null || value === '') return;
+      if (id === RAW_ID) { rawParts.push(text(value).trimEnd()); return; }
+      // Label-keyed fallback: current/default labels map to their field.
+      const field = byId.get(id) || fieldIndex(template).byLabel.get(normalizeHeading(id));
+      if (!field) {
+        unknownFieldIds.push(id);
+        const rendered = typeof value === 'string' ? value : renderStructured(value);
+        if (cleanBody(rendered)) rawParts.push(`## Unknown field ${id}\n\n${cleanBody(rendered)}`);
+        return;
+      }
+      if (field.type === 'notes') state.notes[field.id] = clone(value);
+      else state.fields[field.id] = clone(value);
+    };
+    Object.entries(draftFields || {}).forEach(([id, value]) => {
+      if (['name', 'content', 'raw', 'notes', 'fields'].includes(id) && hasFields) return;
+      put(id, value);
+    });
+    if (source.notes && typeof source.notes === 'object') {
+      Object.entries(source.notes).forEach(([id, value]) => put(id, value));
+    }
+    state.raw = rawParts.filter(part => cleanBody(part)).join('\n\n');
+    const templateData = buildTemplateData(state, template);
+    return { templateData, content: generatedMirror(state, template),
+      unknownFieldIds, rawPopulated: templateData.rawPopulated,
+      source: hasFields ? 'field-ids' : 'flat-field-ids' };
+  }
+
   const api = {
     SCHEMA_VERSION, TEMPLATE_VERSION, RAW_ID, ALIASES,
     normalizeHeading, splitSections, parseLegacyComponent,
@@ -992,6 +1165,7 @@
     entryTypeForCategory, fieldText, updateFieldValue, validTemplateData,
     createEditorState, reparseRawState, buildTemplateData, generatedMirror, buildSavePayload,
     consumerContent, consumerContentInfo, delphiCompleteness, templateCompletenessNotice,
+    templateFieldMap, delphiFieldMapContext, buildFieldGuidanceSummary, mapDraftToTemplateData, shapeForCategory,
     searchableText, consumerTokenCount
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

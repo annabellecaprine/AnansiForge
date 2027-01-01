@@ -9,8 +9,7 @@
 Discover their core motivations, fears, emotional wounds, defense mechanisms, contradictions, growth potential, and behavioral patterns.
 Encourage the creator to think about: Why does this character behave this way? What emotional need drives them? What makes them interesting in scenes? Two characters can witness the same event and understand it completely differently — capture what makes THIS character's lens distinct.
 
-FORMAT REQUIREMENT:
-You MUST compile the "draft.content" string using the following exact markdown headers (empty sections can be omitted — fields can be brief or left out when they add nothing; never invent filler):
+FIELD GUIDANCE (draft each as its template field ID from the shape below; omit fields that add nothing; never invent filler):
 ## Identity & Background
 (Name, aliases, age, occupation, role, and essential personal history. Only background facts relevant to portraying this particular interpretation. First line may be "Version: <tag>" for the continuity tag, e.g. CW, YJ, DCAU.)
 
@@ -58,8 +57,7 @@ Identify: What makes the setting unique? What does everyone in the world already
     
     organization: `An organization earns a record only when it is FEATURED in the story AND carries a rule or a tone. If you cannot state the rule or the tone, do not create the org; if the story does not live there, do not create it either. Do not write description bulk — no Mission / Structure / Environment / Strengths / Weaknesses sections.
 
-FORMAT REQUIREMENT:
-You MUST compile the "draft.content" string using the following exact markdown headers (omit a section only if it truly adds nothing — never invent filler):
+FIELD GUIDANCE (draft each as its template field ID from the shape below; omit a field only if it truly adds nothing — never invent filler):
 ## The Rule
 (The code or doctrine, stated as must / must-not.)
 
@@ -101,7 +99,7 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
   // State Variables
   let assetCategory = 'character';
   let chatHistory = [];
-  let currentDraft = { name: '', content: '' };
+  let currentDraft = { name: '', content: '', fields: null, templateData: null, mirror: '' };
   let isGenerating = false;
   let anchoredItems = []; // Array of { id, name, type: 'component'|'project', category, role, universe, lineage, content }
 
@@ -274,6 +272,35 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
     searchInput.oninput = () => renderList(searchInput.value);
   }
 
+  // E7: AI Forge drafts against the author's current template shape.
+  const ENTRY_TYPE_BY_CATEGORY = {
+    character: 'character', companion: 'companion', scenario: 'scenario',
+    setting: 'scenario', rules: 'scenario', lore: 'scenario',
+    organization: 'institution', institution: 'institution', ensemble: 'ensemble',
+    bio: 'bio', initial_message: 'initial_message'
+  };
+
+  function templateShapeFor(category) {
+    const C = window.AnansiTemplateConversion;
+    const entryType = ENTRY_TYPE_BY_CATEGORY[category] || category;
+    if (!C) return { entryType, template: null, summary: '' };
+    let raw = null;
+    try { raw = localStorage.getItem(C.SAVED_SHAPE_KEY); } catch (e) { raw = null; }
+    const { template } = C.shapeForCategory(entryType, C.resolveShapeState(raw).state);
+    return { entryType, template, summary: C.buildFieldGuidanceSummary(template, entryType) };
+  }
+
+  // Map a model draft (field-ID JSON or legacy headings) to templateData
+  // plus the generated mirror shown in the preview. Notes stay private.
+  function mapDraft(draft, category) {
+    const C = window.AnansiTemplateConversion;
+    const { entryType, template } = templateShapeFor(category);
+    if (!C) return { content: (draft && draft.content) || '', templateData: null, fields: null };
+    const mapped = C.mapDraftToTemplateData(draft || {}, template, entryType);
+    return { content: mapped.content, templateData: mapped.templateData,
+      fields: (draft && draft.fields) || null, unknownFieldIds: mapped.unknownFieldIds };
+  }
+
   function buildAnchoredContextPrompt() {
     if (anchoredItems.length === 0) return '';
     let text = `\n\n## ANCHORED CONTEXT / CANON REFERENCE MATERIAL:\nThe user has explicitly anchored the following existing records as canonical reference material for this session. Maintain strict narrative, tone, relationship, and trait consistency with these anchored assets:\n`;
@@ -285,7 +312,7 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
 
   function startParlorWizard() {
     chatHistory = [];
-    currentDraft = { name: '', content: '' };
+    currentDraft = { name: '', content: '', fields: null, templateData: null, mirror: '' };
     isGenerating = false;
     
     // Clear preview inputs
@@ -448,7 +475,7 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
       inconsistencies,
       draft: { name, content },
       readyToSave
-    };
+    }; // fields require valid JSON; legacy content fallback above
   }
 
   async function executeForgeTurn(preMessage = null) {
@@ -471,9 +498,11 @@ Primary Instructions:
 1. Guide creators through building a complete asset of category: "${assetCategory}".
 2. Category-Specific Guidance:
 ${CATEGORY_GUIDANCE[assetCategory] || ''}
-3. INTERVIEW STYLE: Ask exactly ONE meaningful, focused question at a time. Avoid long questionnaires. Let the asset build organically from previous answers.
-4. AUDIT: Identify any vague concepts, contradictions, or weaknesses. List them in your response.
-5. FORMAT: You MUST respond ONLY with a valid JSON block structured exactly as follows:
+3. TEMPLATE SHAPE (draft by field ID):
+${templateShapeFor(assetCategory).summary}
+4. INTERVIEW STYLE: Ask exactly ONE meaningful, focused question at a time. Avoid long questionnaires. Let the asset build organically from previous answers.
+5. AUDIT: Identify any vague concepts, contradictions, or weaknesses. List them in your response.
+6. FORMAT: You MUST respond ONLY with a valid JSON block structured exactly as follows:
 {
   "thought": "Internal critical analysis about what details are missing, weak, or conflicting...",
   "question": "The next focused question to ask the creator.",
@@ -481,12 +510,13 @@ ${CATEGORY_GUIDANCE[assetCategory] || ''}
   "inconsistencies": "Optional alert describing any logical conflict or weakness identified",
   "draft": {
     "name": "The proposed asset name",
-    "content": "The compiled, structured, markdown content for the asset developed so far."
+    "fields": { "<field ID>": "Draft text for that template field, keyed by the exact IDs above." },
+    "content": "Optional legacy markdown fallback; prefer fields."
   },
   "readyToSave": false
 }
 
-Always keep the "draft" object up-to-date. Ensure "draft.content" is detailed and well-formatted markdown. Do not include markdown codeblock tags (\`\`\`json) in your raw output.${buildAnchoredContextPrompt()}`;
+Always keep the "draft" object up-to-date. Draft by field ID in "draft.fields" using the template shape above; omit fields that add nothing. Do not include markdown codeblock tags (\`\`\`json) in your raw output.${buildAnchoredContextPrompt()}`;
 
     try {
       let responseText = "";
@@ -516,9 +546,11 @@ Always keep the "draft" object up-to-date. Ensure "draft.content" is detailed an
 
       // Update draft preview
       if (parsed.draft) {
-        currentDraft = parsed.draft;
+        const mapped = mapDraft(parsed.draft, assetCategory);
+        currentDraft = { ...parsed.draft, content: mapped.content,
+          fields: mapped.fields, templateData: mapped.templateData, mirror: mapped.content };
         outputName.value = parsed.draft.name || '';
-        outputContent.value = parsed.draft.content || '';
+        outputContent.value = mapped.content || '';
         btnSaveAll.disabled = false;
       }
 
@@ -648,12 +680,19 @@ Always keep the "draft" object up-to-date. Ensure "draft.content" is detailed an
       inheritedRole = firstHero ? 'Villain' : firstVillain ? 'Hero' : '';
     }
 
+    // Manual preview edits win: re-map edited markdown as a legacy draft.
+    const edited = currentDraft.mirror !== undefined && content !== (currentDraft.mirror || '').trim();
+    const mapped = edited || !currentDraft.templateData
+      ? mapDraft({ name, content }, category)
+      : { content, templateData: currentDraft.templateData };
+
     // Open Vault Editor pre-filled for final user review
     if (window.ForgeAppBridge && window.ForgeAppBridge.openEditorNew) {
       window.ForgeAppBridge.openEditorNew({
         name,
         category,
-        content,
+        content: mapped.content,
+        templateData: mapped.templateData,
         lineage,
         tags: ['forge', category],
         role: inheritedRole,
@@ -662,7 +701,7 @@ Always keep the "draft" object up-to-date. Ensure "draft.content" is detailed an
       if (window.showToast) window.showToast(`Opened "${name}" in Vault Editor for review!`, 'success');
     } else {
       // Fallback save directly
-      const component = { name, category, lineage, content, tags: ['forge', category] };
+      const component = { name, category, lineage, content: mapped.content, templateData: mapped.templateData, tags: ['forge', category] };
       await window.ForgeDB.saveComponent(component);
       if (window.showToast) window.showToast(`Saved "${name}" to Vault successfully!`, 'success');
     }

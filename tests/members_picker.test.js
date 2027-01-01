@@ -151,7 +151,7 @@ assert.ok(app.includes('characters: templateCharacterList'), 'app passes charact
 assert.ok(app.includes('loadTemplateCharacters()'), 'app loads character list on editor open');
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 assert.ok(index.includes('template_editor.js?v=5'));
-assert.ok(index.includes('template_conversion.js?v=7'));
-assert.ok(index.includes('app.js?v=19.42'));
+assert.ok(index.includes('template_conversion.js?v=8'));
+assert.ok(index.includes('app.js?v=19.43'));
 
 console.log('members picker ok');

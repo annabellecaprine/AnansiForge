@@ -67,7 +67,7 @@ completeness = C.delphiCompleteness(legacy, deleted);
 assert.strictEqual(completeness.templateIncomplete, true);
 assert.strictEqual(C.consumerContent(legacy, deleted), legacy.content);
 
-// UI-only: snapshot/hash unchanged for complete and incomplete shapes.
+// Snapshot/hash unchanged for complete and incomplete shapes.
 global.window = { AnansiTemplateConversion: C };
 global.localStorage = { getItem: () => null };
 require('../js/delphi.js');
@@ -90,7 +90,9 @@ assert.ok(modal.includes('templateCompletenessHTML(comp, false)'), 'pre-run noti
 assert.ok(modal.includes('templateCompletenessHTML(comp, true)'), 'report notice');
 assert.ok(modal.includes('role="status"'), 'not color alone');
 const delphiSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'delphi.js'), 'utf8');
-assert.ok(!delphiSrc.includes('Template incomplete'),
-  'snapshot/prompt path untouched by UI notice');
+// E7: field-map context may enter the prompt when incomplete/renamed/custom,
+// but never the snapshot (asserted above) and never for complete defaults.
+assert.ok(delphiSrc.includes('delphiFieldMapContext'),
+  'E7 prompt context wired outside snapshot');
 
 console.log('template incomplete ok');

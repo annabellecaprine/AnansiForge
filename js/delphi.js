@@ -323,6 +323,26 @@ PART 2 — a concise markdown analysis:
     return C.delphiCompleteness(comp, C.resolveShapeState(raw).state);
   }
 
+  // E7: template field map (ID/label/type/Delphi Approved/status) and
+  // prompt context. Context is empty for complete default-label shapes,
+  // so complete-record prompts and calibration stay byte-identical; the
+  // snapshot/hash never include it either way.
+  function templateFieldMap(comp) {
+    const C = typeof window !== 'undefined' ? window.AnansiTemplateConversion : null;
+    if (!C || !comp || !C.templateFieldMap) return [];
+    let raw = null;
+    try { raw = localStorage.getItem(C.SAVED_SHAPE_KEY); } catch (e) { raw = null; }
+    return C.templateFieldMap(comp, C.resolveShapeState(raw).state);
+  }
+
+  function delphiFieldMapContext(comp) {
+    const C = typeof window !== 'undefined' ? window.AnansiTemplateConversion : null;
+    if (!C || !comp || !C.delphiFieldMapContext) return '';
+    let raw = null;
+    try { raw = localStorage.getItem(C.SAVED_SHAPE_KEY); } catch (e) { raw = null; }
+    return C.delphiFieldMapContext(comp, C.resolveShapeState(raw).state);
+  }
+
   /**
    * Build the canonical tagged definition string for a component.
    * This exact string is sent to the LLM and stored as the immutable contentSnapshot.
@@ -1148,9 +1168,11 @@ PART 2 — a concise markdown analysis:
       throw new Error('ForgeLLM service is not available.');
     }
 
+    const fieldMapContext = delphiFieldMapContext(comp);
     const raw = await window.ForgeLLM.generate(
       SYSTEM_PROMPT_COMPONENT,
-      [{ role: 'user', content: contentSnapshot }],
+      [{ role: 'user', content: fieldMapContext
+        ? `${contentSnapshot}\n\n${fieldMapContext}` : contentSnapshot }],
       execConfig
     );
 
@@ -1225,6 +1247,8 @@ Do not include thinking, reasoning, or markdown. Output ONLY this JSON block:
       pinLabel: '',
       contentSnapshot,
       contentHash,
+      templateFieldMap: templateFieldMap(comp),
+      templateCompleteness: delphiCompleteness(comp),
       report: parsed.report,
       dimensions: parsed.dimensions ? { ...parsed.dimensions, crossModel: 'unrun' } : null,
       notes: parsed.notes || {},
@@ -2156,7 +2180,10 @@ Do not include thinking, reasoning, or markdown. Output ONLY this JSON block:
 
       userMsg += `--- [${catUpper} ${idx + 1}: ${comp.name} (Category: ${comp.category || 'character'}, Coverage: ${blk.coverage.toUpperCase()})] ---\n`;
       userMsg += `Mapped Card Field: ${blk.mappedField}\n`;
-      userMsg += `Content:\n${blk.textToInclude}\n\n`;
+      userMsg += `Content:\n${blk.textToInclude}\n`;
+      const blockContext = delphiFieldMapContext(comp);
+      if (blockContext) userMsg += `${blockContext}\n`;
+      userMsg += `\n`;
     });
 
     if (relationships && relationships.length > 0) {
@@ -2243,6 +2270,8 @@ Do not include thinking, reasoning, or markdown. Output ONLY this JSON block:
       convergenceRisks: parsed.convergenceRisks || [],
       resolvedByContext: parsed.resolvedByContext || [],
       coverage,
+      templateFieldMaps: Object.fromEntries(stagedComponents.map(c =>
+        [c.id || c.name, templateFieldMap(c)])),
       componentSnapshots,
       perComponent,
       thinking: thinking || null,
@@ -2400,6 +2429,8 @@ Do not include thinking, reasoning, or markdown. Output ONLY this JSON block:
     FAILURE_MODES,
     buildComponentContentSnapshot,
     delphiCompleteness,
+    templateFieldMap,
+    delphiFieldMapContext,
     extractRawContentFromSnapshot,
     computeContentHash,
     verifyEvidenceQuote,
