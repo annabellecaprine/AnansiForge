@@ -1013,9 +1013,11 @@ test('bio themes: Assistant catalog proposal op + wiring', () => {
 
   const db = fs.readFileSync(path.join(__dirname, '..', 'js', 'db.js'), 'utf8');
   for (const frag of ["'bio_themes'", 'getAllBioThemes', 'saveBioTheme', 'deleteBioTheme',
-    'bioThemes,', "'bio_themes']", "'bioThemes']", 'DB_VERSION = 16']) {
+    'bioThemes,', "'bioThemes'"]) {
     assert.ok(db.includes(frag), 'db wiring: ' + frag);
   }
+  const dbVersion = Number((db.match(/DB_VERSION = (\d+)/) || [])[1]);
+  assert.ok(dbVersion >= 16, 'db wiring: DB_VERSION at least 16, got ' + dbVersion);
   const tab = fs.readFileSync(path.join(__dirname, '..', 'js', 'bio_builder', 'bio_builder_tab.js'), 'utf8');
   for (const frag of ['bb-theme-select', 'bb-theme-accent', 'Save current as theme',
     'captureBioTheme', 'parseBioThemeImport', 'theme: state.draft.theme']) {

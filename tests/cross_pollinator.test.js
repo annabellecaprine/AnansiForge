@@ -10,8 +10,11 @@ assert(traits.every(t=>!t.long||t.evidence.length));
 const found=foundTraits(p);
 assert(found.some(t=>t.trait==='Eyes'&&/blue eyes/.test(t.value)));
 assert(found.some(t=>t.trait==='Actor anchor'&&t.value==='Brenton Thwaites'));
-// Zero-trait appearance finds nothing, so wire() sends nothing.
-assert.strictEqual(foundTraits(buildGalleryTraitProposal({name:'Blank',appearance:'A mysterious figure.'})).length,0);
+// Zero-trait appearance still sends the prose fallback trait (Dec 30 fix:
+// never silently send nothing when Appearance has content).
+const fallback=foundTraits(buildGalleryTraitProposal({name:'Blank',appearance:'A mysterious figure.'}));
+assert.strictEqual(fallback.length,1);
+assert.strictEqual(fallback[0].trait,'Appearance prose');
 // Re-sending the same character replaces, never duplicates (zero-change inbox).
 let inbox=mergeInbox([],p); inbox=mergeInbox(inbox,p);
 assert.strictEqual(inbox.length,1);

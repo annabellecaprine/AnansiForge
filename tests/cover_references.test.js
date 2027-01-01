@@ -270,7 +270,9 @@ test('UI: typed IMPORT / PURGE / PURGE TRASH gates + backup gate + separate mode
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const db = fs.readFileSync(path.join(__dirname, '..', 'js', 'db.js'), 'utf8');
-  assert.ok(index.includes('id="btn-cover-references"'));
+  // Phase B removed the Forge Cover References button; scaffolding moved
+  // to Dashboard Utilities. Module + gates remain for resolution/purge paths.
+  assert.ok(!index.includes('id="btn-cover-references"'), 'button removed in Phase B');
   assert.ok(index.includes('js/cover_references.js'));
   assert.ok(app.includes("=== 'IMPORT'"), 'typed IMPORT gate');
   assert.ok(app.includes("=== 'PURGE'"), 'typed PURGE gate');
