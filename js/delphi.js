@@ -303,31 +303,52 @@ PART 2 — a concise markdown analysis:
     return 'fnv1a_' + (h >>> 0).toString(16).padStart(8, '0');
   }
 
+  // Consumer parity: snapshot body is consumer content (templateData
+  // generated when present, legacy otherwise; Notes/Version Tag excluded).
+  // Completeness is exposed separately via delphiCompleteness() so the
+  // snapshot string/hash for complete records stays byte-identical.
+  function consumerBody(comp) {
+    const C = typeof window !== 'undefined' ? window.AnansiTemplateConversion : null;
+    if (!C) return comp.content || '';
+    let raw = null;
+    try { raw = localStorage.getItem(C.SAVED_SHAPE_KEY); } catch (e) { raw = null; }
+    return C.consumerContent(comp, C.resolveShapeState(raw).state);
+  }
+
+  function delphiCompleteness(comp) {
+    const C = typeof window !== 'undefined' ? window.AnansiTemplateConversion : null;
+    if (!C || !comp) return { complete: true, templateIncomplete: false, missing: [], empty: [], source: 'legacy' };
+    let raw = null;
+    try { raw = localStorage.getItem(C.SAVED_SHAPE_KEY); } catch (e) { raw = null; }
+    return C.delphiCompleteness(comp, C.resolveShapeState(raw).state);
+  }
+
   /**
    * Build the canonical tagged definition string for a component.
    * This exact string is sent to the LLM and stored as the immutable contentSnapshot.
    */
   function buildComponentContentSnapshot(comp) {
     if (!comp) return '';
+    const body = consumerBody(comp);
     let snap = `[COMPONENT]\nname: ${comp.name || 'Untitled'}\ncategory: ${comp.category || 'character'}\n\n`;
 
     if (comp.category === 'character') {
-      snap += `[PERSONALITY]\n${comp.content || ''}\n\n`;
+      snap += `[PERSONALITY]\n${body}\n\n`;
       if (Array.isArray(comp.scenarios) && comp.scenarios.length > 0) {
         snap += `[SCENARIO]\n${comp.scenarios.join('\n\n')}\n\n`;
       }
     } else if (comp.category === 'scenario') {
-      snap += `[SCENARIO]\n${comp.content || ''}\n\n`;
+      snap += `[SCENARIO]\n${body}\n\n`;
     } else if (comp.category === 'bio') {
-      snap += `[BIO]\n${comp.content || ''}\n\n`;
+      snap += `[BIO]\n${body}\n\n`;
     } else if (comp.category === 'initial_message') {
-      snap += `[INITIAL MESSAGE]\n${comp.content || ''}\n\n`;
+      snap += `[INITIAL MESSAGE]\n${body}\n\n`;
     } else if (['organization','institution','ensemble'].includes(comp.category)) {
-      snap += `[ORGANIZATION]\n${comp.content || ''}\n\n`;
+      snap += `[ORGANIZATION]\n${body}\n\n`;
     } else if (comp.category === 'companion') {
-      snap += `[COMPANION]\n${comp.content || ''}\n\n`;
+      snap += `[COMPANION]\n${body}\n\n`;
     } else {
-      snap += `[CONTENT]\n${comp.content || ''}\n\n`;
+      snap += `[CONTENT]\n${body}\n\n`;
     }
     return snap.trim();
   }
@@ -1987,7 +2008,7 @@ Do not include thinking, reasoning, or markdown. Output ONLY this JSON block:
       } else {
         const rawContent = contentOverrides[comp.id] !== undefined
           ? contentOverrides[comp.id]
-          : (comp.content || '');
+          : consumerBody(comp);
         const fullText = String(rawContent).trim();
         const tokens = Math.max(1, Math.ceil(fullText.length / 4));
         activeComponents.push({
@@ -2378,6 +2399,7 @@ Do not include thinking, reasoning, or markdown. Output ONLY this JSON block:
   window.Delphi = {
     FAILURE_MODES,
     buildComponentContentSnapshot,
+    delphiCompleteness,
     extractRawContentFromSnapshot,
     computeContentHash,
     verifyEvidenceQuote,

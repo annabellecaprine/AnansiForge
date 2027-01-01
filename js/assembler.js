@@ -45,6 +45,27 @@
   let latestBotReceipt = null;
   let latestBotKeepStored = null;
 
+  // Consumer parity: model-facing component content comes from templateData
+  // when present (Notes/Version Tag excluded), legacy content otherwise.
+  // Project contentOverrides still win exactly. Universe content is not a
+  // component and is never routed through here.
+  let _shapeCacheRaw;
+  let _shapeCacheState;
+  function consumerContent(comp) {
+    const C = window.AnansiTemplateConversion;
+    if (!C || !comp) return (comp && comp.content) || '';
+    let raw = null;
+    try { raw = localStorage.getItem(C.SAVED_SHAPE_KEY); } catch (e) { raw = null; }
+    if (raw !== _shapeCacheRaw) {
+      _shapeCacheRaw = raw;
+      _shapeCacheState = C.resolveShapeState(raw).state;
+    }
+    return C.consumerContent(comp, _shapeCacheState);
+  }
+  function finalContentFor(id, comp) {
+    return contentOverrides[id] !== undefined ? contentOverrides[id] : consumerContent(comp);
+  }
+
   // Tweak Modal elements
   let tweakModalOverlay;
   let tweakModalTitle;
@@ -905,7 +926,7 @@
       const comp = await window.ForgeDB.getComponent(id);
       if (!comp) continue;
 
-      const finalContent = contentOverrides[id] !== undefined ? contentOverrides[id] : (comp.content || '');
+      const finalContent = finalContentFor(id, comp);
       totalLength += finalContent.length;
 
       const sideItem = document.createElement('div');
@@ -948,7 +969,7 @@
       `;
 
       mapRow.querySelector('.btn-tweak-comp').addEventListener('click', () => {
-        openTweakModal(id, comp.name, comp.content);
+        openTweakModal(id, comp.name, consumerContent(comp));
       });
 
       mapRow.querySelector('select').addEventListener('change', (e) => {
@@ -1088,7 +1109,7 @@
         const mapVal = mappings[id];
         if (mapVal && mapVal !== 'ignore') {
           counts[mapVal]++;
-          const finalContent = contentOverrides[id] !== undefined ? contentOverrides[id] : (comp.content || '');
+          const finalContent = finalContentFor(id, comp);
           totalLength += finalContent.length;
         }
       }
@@ -1187,7 +1208,7 @@
       // relationship. An agnostic template (no host in its label) is
       // expected to have blank bonding fields, so it is not flagged.
       if (labelHost) {
-        const content = contentOverrides[comp.id] !== undefined ? contentOverrides[comp.id] : (comp.content || '');
+        const content = finalContentFor(comp.id, comp);
         const bondMatch = content.match(/##\s*(?:Bond & Host Relationship|Bond Defaults)\s*\n([\s\S]*?)(?=\n##\s|\s*$)/i);
         if (!bondMatch || !bondMatch[1].trim()) {
           checks.push({
@@ -1490,7 +1511,7 @@
         if (mappings[id] !== 'ignore') {
           const comp = all.find(x => x.id === id);
           if (comp) {
-            const finalContent = contentOverrides[id] !== undefined ? contentOverrides[id] : (comp.content || '');
+            const finalContent = finalContentFor(id, comp);
             totalLength += finalContent.length;
           }
         }
@@ -1503,8 +1524,11 @@
   // --- Stitched Card Compilation ---
 
   function injectComponentRelationships(comp, rels) {
-    if (!rels || rels.length === 0) return comp.content.trim();
-    let rawText = comp.content.trim();
+    // comp.content here is already consumer-resolved by compileCardData
+    // (override > templateData generated > legacy); do not re-resolve, or
+    // a project override would be overwritten by templateData.
+    if (!rels || rels.length === 0) return (comp.content || '').trim();
+    let rawText = (comp.content || '').trim();
     const hasW22 = /\[character\(/i.test(rawText);
     const isW22 = hasW22 || rawText.startsWith('[') || rawText.includes('(');
 
@@ -1543,9 +1567,10 @@
       if (!comp) continue;
 
       const finalComp = { ...comp };
-      if (contentOverrides[id] !== undefined) {
-        finalComp.content = contentOverrides[id];
-      }
+      // Override wins exactly; otherwise consumer content (templateData
+      // generated, legacy fallback). Relationship injection below reads
+      // finalComp.content, so it inherits this resolution.
+      finalComp.content = finalContentFor(id, comp);
 
       const targetField = mappings[id];
       if (targetField && targetField !== 'ignore') {
@@ -2182,7 +2207,7 @@
         exclusions.push({ componentId: id, name: comp.name, category: comp.category, reason: 'unsupported-category' });
         continue;
       }
-      const rawContent = contentOverrides[id] !== undefined ? contentOverrides[id] : (comp.content || '');
+      const rawContent = finalContentFor(id, comp);
       const contentText = rawContent.trim();
       if (!contentText) {
         exclusions.push({ componentId: id, name: comp.name, category: comp.category, reason: 'empty-content' });

@@ -736,6 +736,77 @@
     });
   }
 
+  // Consumer parity (Phase E cutover Phase 1): model-facing content for
+  // compile/assemble/export/Delphi. Valid templateData generates markdown
+  // from the saved/default shape (Notes and Version Tag metadata excluded,
+  // Raw verbatim, structured members/boxes not duplicated). Legacy records
+  // use their content unchanged. Unknown field/note IDs fall back to the
+  // legacy mirror rather than inventing rendering, so nothing is lost.
+  function consumerContentInfo(component, shapeState) {
+    const source = component || {};
+    const legacy = text(source.content);
+    const entryType = entryTypeForCategory(source.category, source);
+    let shape = null;
+    if (shapeState && typeof shapeState === 'object' && shapeState.templates &&
+        shapeState.schema === undefined) {
+      shape = shapeState;
+    } else {
+      shape = resolveShapeState(shapeState === undefined ? null : shapeState).state;
+    }
+    const template = ENTRY_TYPES.includes(entryType) ? shape.templates[entryType] : null;
+    const base = {
+      content: legacy, source: 'legacy', entryType,
+      unknownFieldIds: [], unknownNoteIds: [], unknownFieldFallback: false,
+      missingDelphiApproved: [], emptyDelphiApproved: [], rawPopulated: false
+    };
+    if (!validTemplateData(source.templateData)) return base;
+    const state = createEditorState(source, template);
+    base.unknownFieldIds = state.unknownFieldIds || [];
+    base.unknownNoteIds = state.unknownNoteIds || [];
+    base.rawPopulated = Boolean(state.rawPopulated);
+    if (template) {
+      const present = new Map(template.elements
+        .filter(el => el && el.kind === 'field').map(el => [el.id, el]));
+      defaultTemplate(entryType).elements
+        .filter(el => el.kind === 'field' && el.delphiApproved && el.type !== 'notes')
+        .forEach(el => {
+          if (!present.has(el.id)) {
+            base.missingDelphiApproved.push({ id: el.id, label: el.label });
+          } else if (!cleanBody(renderStructured(state.fields[el.id])) &&
+                     !cleanBody(fieldText(state.fields[el.id]))) {
+            base.emptyDelphiApproved.push({ id: el.id, label: present.get(el.id).label });
+          }
+        });
+    }
+    if (base.unknownFieldIds.length || base.unknownNoteIds.length) {
+      base.source = 'legacy-unknown-fields';
+      base.unknownFieldFallback = true;
+      return base;
+    }
+    base.content = generatedMirror(state, template);
+    base.source = 'templateData';
+    return base;
+  }
+
+  function consumerContent(component, shapeState) {
+    return consumerContentInfo(component, shapeState).content;
+  }
+
+  // Delphi standard-box completeness for a templateData record, exposed
+  // outside the content snapshot so snapshot hashes/prompts stay identical
+  // for complete records. "Missing" = standard box absent from the shape;
+  // "empty" = present but unfilled.
+  function delphiCompleteness(component, shapeState) {
+    const info = consumerContentInfo(component, shapeState);
+    return {
+      complete: info.missingDelphiApproved.length === 0,
+      templateIncomplete: info.missingDelphiApproved.length > 0,
+      missing: info.missingDelphiApproved,
+      empty: info.emptyDelphiApproved,
+      source: info.source
+    };
+  }
+
   function buildSavePayload(existingComponent, state, template, patch = {}) {
     const existing = existingComponent || {};
     const payload = { ...clone(existing), ...clone(patch) };
@@ -758,7 +829,8 @@
     SHAPE_SCHEMA, SHAPE_VERSION, SAVED_SHAPE_KEY, ENTRY_TYPES,
     defaultTemplate, defaultShapeState, validateTemplateShape, resolveShapeState,
     entryTypeForCategory, fieldText, updateFieldValue, validTemplateData,
-    createEditorState, reparseRawState, buildTemplateData, generatedMirror, buildSavePayload
+    createEditorState, reparseRawState, buildTemplateData, generatedMirror, buildSavePayload,
+    consumerContent, consumerContentInfo, delphiCompleteness
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AnansiTemplateConversion = api;
