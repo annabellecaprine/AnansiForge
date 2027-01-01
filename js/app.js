@@ -628,6 +628,14 @@
       } else if (state.rawPopulated) {
         notices.push('⚠ Raw field populated; unmapped content is preserved verbatim.');
       }
+      if (template && C.templateCompletenessNotice) {
+        const completeness = C.delphiCompleteness(
+          { category, content: content || '',
+            templateData: C.buildTemplateData(state, template) },
+          resolved.state);
+        const notice = C.templateCompletenessNotice(completeness);
+        if (notice) notices.push(notice);
+      }
       setTemplateEditorStatus(notices.length
         ? notices.join(' ')
         : `✓ Template form ready (${resolved.source}). Opening does not write; Save writes template data plus the content mirror.`);

@@ -829,11 +829,13 @@
       unknownFieldIds: [], unknownNoteIds: [], unknownFieldFallback: false,
       missingDelphiApproved: [], emptyDelphiApproved: [], rawPopulated: false
     };
-    if (!validTemplateData(source.templateData)) return base;
+    const hasTemplateData = validTemplateData(source.templateData);
     const state = createEditorState(source, template);
-    base.unknownFieldIds = state.unknownFieldIds || [];
-    base.unknownNoteIds = state.unknownNoteIds || [];
-    base.rawPopulated = Boolean(state.rawPopulated);
+    if (hasTemplateData) {
+      base.unknownFieldIds = state.unknownFieldIds || [];
+      base.unknownNoteIds = state.unknownNoteIds || [];
+      base.rawPopulated = Boolean(state.rawPopulated);
+    }
     if (template) {
       const present = new Map(template.elements
         .filter(el => el && el.kind === 'field').map(el => [el.id, el]));
@@ -848,6 +850,7 @@
           }
         });
     }
+    if (!hasTemplateData) return base;
     if (base.unknownFieldIds.length || base.unknownNoteIds.length) {
       base.source = 'legacy-unknown-fields';
       base.unknownFieldFallback = true;
@@ -889,6 +892,30 @@
     };
   }
 
+  // Pure UI text for completeness. UI-only this slice: never enters the
+  // Delphi snapshot/prompt, so verdicts and hashes cannot drift.
+  // Missing (deleted from shape) and empty (present, unfilled) stay
+  // separate; complete is silent unless caller asks for the subtle line.
+  function templateCompletenessNotice(completeness, options = {}) {
+    const labels = list => (Array.isArray(list) ? list : [])
+      .map(item => typeof item === 'string' ? item : (item && item.label) || '')
+      .filter(Boolean);
+    const missing = labels(completeness && completeness.missing);
+    const empty = labels(completeness && completeness.empty);
+    if (missing.length) {
+      let notice = `⚠ Template incomplete: missing Delphi Approved boxes: ${missing.join(', ')}. ` +
+        'Delphi will do its best with what it sees.';
+      if (empty.length) notice += ` Empty Delphi Approved boxes: ${empty.join(', ')}.`;
+      return notice;
+    }
+    if (empty.length) {
+      return `ℹ Delphi Approved boxes present but empty: ${empty.join(', ')}.`;
+    }
+    return options.includeComplete
+      ? '✓ Template complete: all Delphi Approved boxes present.'
+      : '';
+  }
+
   function buildSavePayload(existingComponent, state, template, patch = {}) {
     const existing = existingComponent || {};
     const payload = { ...clone(existing), ...clone(patch) };
@@ -913,7 +940,7 @@
     validateShapeState, buildTemplateShapesEnvelope, planTemplateShapesRestore,
     entryTypeForCategory, fieldText, updateFieldValue, validTemplateData,
     createEditorState, reparseRawState, buildTemplateData, generatedMirror, buildSavePayload,
-    consumerContent, consumerContentInfo, delphiCompleteness,
+    consumerContent, consumerContentInfo, delphiCompleteness, templateCompletenessNotice,
     searchableText, consumerTokenCount
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

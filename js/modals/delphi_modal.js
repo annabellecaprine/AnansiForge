@@ -62,6 +62,20 @@
       .replace(/'/g, '&#39;');
   }
 
+  // Template completeness is UI-only: durable in the modal/report, never
+  // in the snapshot or prompt, so verdicts/hashes cannot drift.
+  function templateCompletenessHTML(comp, includeComplete) {
+    const C = window.AnansiTemplateConversion;
+    if (!C || !window.Delphi || !window.Delphi.delphiCompleteness ||
+        !C.templateCompletenessNotice || !comp) return '';
+    const completeness = window.Delphi.delphiCompleteness(comp);
+    const notice = C.templateCompletenessNotice(completeness, { includeComplete: !!includeComplete });
+    if (!notice) return '';
+    const cls = completeness.missing && completeness.missing.length
+      ? 'delphi-warning-banner' : 'delphi-explainer-box';
+    return `<div class="${cls}" role="status" style="padding:8px 12px; font-size:0.79rem; margin-bottom:10px;">${escapeHTML(notice)}</div>`;
+  }
+
   function formatMarkdown(str) {
     if (!str) return '';
     const cleanStr = str
@@ -423,6 +437,8 @@
           <li><strong>Immutable Snapshots & Version Compare:</strong> Preserves baseline snapshots for zero-token diffs or symmetric LLM delta checks.</li>
         </ul>
       </div>
+
+      ${templateCompletenessHTML(comp, false)}
 
       ${!hasKey ? `
         <div class="delphi-warning-banner">
@@ -1282,6 +1298,7 @@
     body.innerHTML = `
       ${historyBarHTML}
       ${staleNoticeHTML}
+      ${templateCompletenessHTML(comp, true)}
       ${unreadableNotice ? `
         <div class="delphi-warning-banner" style="margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
