@@ -2131,7 +2131,13 @@
       const skipped = result?.skipped ?? 0;
       const refNote = result?.compiledCardReferences
         ? ` ${result.compiledCardReferences} compiled-card reference(s) await their physical-storage sidecar.` : '';
-      showToast(`Vault restored — ${imported} records imported.${skipped > 0 ? ` ${skipped} skipped (invalid).` : ''}${refNote}`, 'success');
+      const shapes = result?.templateShapes;
+      const shapeNote = !shapes ? ''
+        : !shapes.present ? ' Legacy backup: current template shapes left untouched.'
+        : shapes.saved === 'restore' ? ' Template shapes restored.'
+        : shapes.saved === 'invalid' ? ' Template shapes in backup were invalid — current shapes kept.'
+        : ' No saved template shape in backup — current shapes left untouched.';
+      showToast(`Vault restored — ${imported} records imported.${skipped > 0 ? ` ${skipped} skipped (invalid).` : ''}${refNote}${shapeNote}`, 'success');
       refreshVaultList();
       refreshProjectsList();
     } catch (err) {

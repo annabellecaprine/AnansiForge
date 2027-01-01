@@ -1875,6 +1875,22 @@
       compiledCounts = SE.summarizeCompiledCards(projects);
     }
 
+    // Template shapes live in localStorage (Dashboard Builder saved shape
+    // + builder draft), not IndexedDB. They are production state: travel
+    // with every backup, slim and full. Invalid current shapes are
+    // reported in the envelope warnings, never exported half-valid.
+    let templateShapes = null;
+    try {
+      const TC = (typeof window !== 'undefined' && window.AnansiTemplateConversion) || null;
+      if (TC && typeof localStorage !== 'undefined') {
+        templateShapes = TC.buildTemplateShapesEnvelope({
+          saved: localStorage.getItem(TC.SAVED_SHAPE_KEY),
+          draft: localStorage.getItem(TC.DRAFT_SHAPE_KEY),
+          exportedAt,
+        });
+      }
+    } catch (e) { console.warn('Could not export template shapes', e); }
+
     const bundle = {
       _version: 3,
       _exportedAt: exportedAt,
@@ -1895,6 +1911,7 @@
           coverReferences: coverReferences.length,
           projectReceipts: projectReceipts.length,
           universes: universes.length,
+          templateShapes: templateShapes && templateShapes.saved ? 1 : 0,
         },
         versionHistory: versionCounts,
         compiledCards: compiledCounts,
@@ -1917,7 +1934,8 @@
       covers,
       coverReferences,
       projectReceipts,
-      universes
+      universes,
+      templateShapes
     };
     return { bundle, historySidecar, compiledCardsSidecar, options: normalized };
   }
@@ -2221,10 +2239,40 @@
     const compiledCardReferences = SE && Array.isArray(bundle.projects)
       ? SE.summarizeCompiledCards(bundle.projects).references : 0;
 
+    // Template shapes: legacy backups have no envelope — leave current
+    // shapes untouched and say so. Present shapes restore only after
+    // strict validation; invalid halves are refused, current kept.
+    let templateShapesResult = { present: false, saved: 'absent', draft: 'absent', errors: [] };
+    try {
+      const TC = (typeof window !== 'undefined' && window.AnansiTemplateConversion) || null;
+      if (TC && typeof localStorage !== 'undefined') {
+        const plan = TC.planTemplateShapesRestore(bundle.templateShapes);
+        templateShapesResult = {
+          present: plan.present, saved: plan.saved.action, draft: plan.draft.action,
+          errors: [...plan.saved.errors, ...plan.draft.errors],
+        };
+        if (plan.saved.action === 'restore') {
+          localStorage.setItem(TC.SAVED_SHAPE_KEY, JSON.stringify(plan.saved.state));
+        }
+        if (plan.draft.action === 'restore') {
+          localStorage.setItem(TC.DRAFT_SHAPE_KEY, JSON.stringify(plan.draft.state));
+        }
+        if (plan.saved.action === 'invalid' || plan.draft.action === 'invalid') skipped++;
+      } else if (bundle.templateShapes !== undefined && bundle.templateShapes !== null) {
+        templateShapesResult = { present: true, saved: 'invalid', draft: 'invalid',
+          errors: ['Template conversion module unavailable; shapes not restored.'] };
+        skipped++;
+      }
+    } catch (e) {
+      console.warn('[importVault] Template shapes restore failed', e);
+      templateShapesResult = { present: true, saved: 'invalid', draft: 'invalid', errors: [e.message] };
+      skipped++;
+    }
+
     markVaultDirty();
     // NOTE: no atomic rollback across stores — a failure part-way leaves
     // earlier stores imported. Deliberately out of scope for this fix.
-    return { imported, skipped, skippedSections, droppedOrphanBioRecords, importedCoverReferences, importedHistoryVersions, repopulatedCompiledCards, compiledCardReferences };
+    return { imported, skipped, skippedSections, droppedOrphanBioRecords, importedCoverReferences, importedHistoryVersions, repopulatedCompiledCards, compiledCardReferences, templateShapes: templateShapesResult };
   }
 
 

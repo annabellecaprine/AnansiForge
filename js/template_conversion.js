@@ -444,6 +444,8 @@
   const SHAPE_SCHEMA = 'anansi-template-shape';
   const SHAPE_VERSION = 1;
   const SAVED_SHAPE_KEY = 'anansi-template-shapes-draft-v1';
+  const DRAFT_SHAPE_KEY = 'anansi-template-builder-draft-v1';
+  const SHAPES_BACKUP_SCHEMA = 'anansi-template-shapes-backup';
   const ENTRY_TYPES = ['character', 'companion', 'scenario', 'institution', 'ensemble'];
   const SPECIAL_TYPES = ['appearance', 'relationships', 'members', 'guardrails'];
   const FIELD_TYPES = ['text', ...SPECIAL_TYPES, 'notes', 'raw'];
@@ -578,6 +580,74 @@
     });
     fallback.savedAt = parsed.savedAt || null;
     return { state: fallback, source: warnings.length ? 'saved shape with defaults' : 'saved Dashboard shape', warnings };
+  }
+
+  // --- Backup/restore parity: template shapes travel with the backup ---
+  // Strict validation for restore: unlike resolveShapeState (which falls
+  // back to defaults for display), a backup shape either validates whole
+  // or is refused, so restore never silently overwrites current shapes
+  // with a half-valid state.
+  function validateShapeState(value) {
+    let parsed = value;
+    if (typeof value === 'string') {
+      try { parsed = JSON.parse(value); } catch (e) { return { state: null, errors: [`Unreadable JSON (${e.message}).`] }; }
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { state: null, errors: ['Shape state must be an object.'] };
+    }
+    const errors = [];
+    if (parsed.schema !== SHAPE_SCHEMA) errors.push(`Unsupported shape schema: ${parsed.schema || '(missing)'}.`);
+    if (parsed.version !== SHAPE_VERSION) errors.push(`Unsupported shape version: ${parsed.version ?? '(missing)'}.`);
+    if (!parsed.templates || typeof parsed.templates !== 'object') errors.push('Shape templates missing.');
+    else ENTRY_TYPES.forEach(type => {
+      const template = parsed.templates[type];
+      if (!template) { errors.push(`${type} template missing.`); return; }
+      validateTemplateShape({ ...template, entryType: type })
+        .forEach(e => errors.push(`${type}: ${e}`));
+    });
+    return errors.length ? { state: null, errors } : { state: clone(parsed), errors: [] };
+  }
+
+  function buildTemplateShapesEnvelope(input = {}) {
+    const saved = input.saved === null || input.saved === undefined || input.saved === ''
+      ? { state: null, errors: [] } : validateShapeState(input.saved);
+    const draft = input.draft === null || input.draft === undefined || input.draft === ''
+      ? { state: null, errors: [] } : validateShapeState(input.draft);
+    return {
+      schema: SHAPES_BACKUP_SCHEMA, version: 1,
+      exportedAt: input.exportedAt || null,
+      saved: saved.state, draft: draft.state,
+      warnings: [
+        ...saved.errors.map(e => `saved shape not exported: ${e}`),
+        ...draft.errors.map(e => `draft shape not exported: ${e}`)
+      ]
+    };
+  }
+
+  // Decide what a restore may write. Absent envelope (legacy backup) =
+  // leave current shapes untouched. Present but invalid = refuse that
+  // half, keep current, report. Never partial-overwrite.
+  function planTemplateShapesRestore(envelope) {
+    if (envelope === undefined || envelope === null) {
+      return { present: false,
+        saved: { action: 'absent', state: null, errors: [] },
+        draft: { action: 'absent', state: null, errors: [] } };
+    }
+    if (typeof envelope !== 'object' || Array.isArray(envelope) ||
+        envelope.schema !== SHAPES_BACKUP_SCHEMA || envelope.version !== 1) {
+      const errors = ['Unsupported template-shapes envelope.'];
+      return { present: true,
+        saved: { action: 'invalid', state: null, errors },
+        draft: { action: 'invalid', state: null, errors } };
+    }
+    const plan = value => {
+      if (value === null || value === undefined) return { action: 'absent', state: null, errors: [] };
+      const checked = validateShapeState(value);
+      return checked.state
+        ? { action: 'restore', state: checked.state, errors: [] }
+        : { action: 'invalid', state: null, errors: checked.errors };
+    };
+    return { present: true, saved: plan(envelope.saved), draft: plan(envelope.draft) };
   }
 
   function entryTypeForCategory(category, component) {
@@ -838,8 +908,9 @@
     SCHEMA_VERSION, TEMPLATE_VERSION, RAW_ID, ALIASES,
     normalizeHeading, splitSections, parseLegacyComponent,
     generateMarkdown, coverageDiagnostics, renderStructured,
-    SHAPE_SCHEMA, SHAPE_VERSION, SAVED_SHAPE_KEY, ENTRY_TYPES,
+    SHAPE_SCHEMA, SHAPE_VERSION, SAVED_SHAPE_KEY, DRAFT_SHAPE_KEY, SHAPES_BACKUP_SCHEMA, ENTRY_TYPES,
     defaultTemplate, defaultShapeState, validateTemplateShape, resolveShapeState,
+    validateShapeState, buildTemplateShapesEnvelope, planTemplateShapesRestore,
     entryTypeForCategory, fieldText, updateFieldValue, validTemplateData,
     createEditorState, reparseRawState, buildTemplateData, generatedMirror, buildSavePayload,
     consumerContent, consumerContentInfo, delphiCompleteness,
