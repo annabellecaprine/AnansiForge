@@ -1,0 +1,331 @@
+/* E6 slice 1: pure Ensemble/Institution assembly planner.
+ *
+ * No compile/UI wiring yet. Given attached ensembles/institutions and the
+ * staged cast, planDistribution decides which relationship boxes inject
+ * into which member, in what priority order, what is held back and why,
+ * which same-pair boxes conflict, and the wrapped ensemble section text.
+ *
+ * Bradley's rulings (Dec 31, 2026):
+ * - Ensemble section is wrapped: [character("Team Name") { ... }]
+ * - Endpoint requirement defaults to both members present; the assembler
+ *   toggle can loosen to either endpoint.
+ * - Priority order: character's own Relationships prose, then Institution
+ *   member-to-group, then Ensemble member-to-member (adjustable).
+ * - Institution boxes are member -> group: toId equals the institution's
+ *   own component id. Ensemble boxes are member -> member.
+ * - Conflicts are project-scoped: overrides never mutate source records.
+ * - Character prose stays where compile already puts it; the planner
+ *   emits a placeholder block (kind 'character', text null) so ordering
+ *   metadata is explicit without duplicating prose.
+ */
+(function (root) {
+  'use strict';
+
+  var DEFAULT_PRIORITY = ['character', 'institution', 'ensemble'];
+
+  var ENSEMBLE_FIELDS = [
+    ['ACS-ENS-SUMMARY', 'Summary'],
+    ['ACS-ENS-FACTS', 'Facts'],
+    ['ACS-ENS-GUARDRAILS', 'Guardrails']
+  ];
+  var INSTITUTION_FIELDS = [
+    ['ACS-INST-IDENTITY', 'Identity'],
+    ['ACS-INST-RULE', 'The Rule'],
+    ['ACS-INST-TONE', 'Tone'],
+    ['ACS-INST-WHAT-MATTERS', 'What Matters Here'],
+    ['ACS-INST-RULES', 'Rules of the Place'],
+    ['ACS-INST-GUARDRAIL', 'Guardrail'],
+    ['ACS-INST-ENTRY', 'Entry / Consequences'],
+    ['ACS-INST-CANON', 'Canon Facts']
+  ];
+  var MEMBERS_FIELD_IDS = ['ACS-ENS-MEMBERS', 'ACS-INST-ASSOCIATED'];
+  var RELATIONSHIPS_FIELD_IDS = ['ACS-ENS-RELATIONSHIPS', 'ACS-INST-RELATIONSHIPS'];
+
+  function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  function text(v) { return typeof v === 'string' ? v.trim() : ''; }
+
+  function fieldValue(component, ids) {
+    var fields = component && component.templateData && component.templateData.fields;
+    if (!fields || typeof fields !== 'object') return undefined;
+    for (var i = 0; i < ids.length; i++) {
+      if (fields[ids[i]] !== undefined) return fields[ids[i]];
+    }
+    return undefined;
+  }
+
+  function structuredArray(value) {
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === 'object' && Array.isArray(value.structured)) return value.structured;
+    return null;
+  }
+
+  function normalizeMembers(component) {
+    var fromTemplate = structuredArray(fieldValue(component, MEMBERS_FIELD_IDS));
+    var raw = fromTemplate;
+    if (!raw && Array.isArray(component.members) && component.members.length) raw = component.members;
+    if (!raw && Array.isArray(component.memberIds) && component.memberIds.length) {
+      raw = component.memberIds.map(function (id) { return { componentId: id }; });
+    }
+    if (!raw) raw = [];
+    var seen = {};
+    var members = [];
+    raw.forEach(function (m) {
+      if (!m || typeof m !== 'object') return;
+      var id = m.componentId || m.id;
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      members.push({ componentId: id, role: text(m.role) });
+    });
+    return members;
+  }
+
+  function normalizeBoxes(component) {
+    var fromTemplate = structuredArray(fieldValue(component, RELATIONSHIPS_FIELD_IDS));
+    var raw = fromTemplate;
+    if (!raw) {
+      var top = component.relationshipBoxes || component.relationships;
+      if (Array.isArray(top) && top.length) raw = top;
+    }
+    if (!raw) raw = [];
+    return raw.filter(function (b) {
+      return b && typeof b === 'object' && b.fromId && b.toId && text(b.text);
+    }).map(function (b) {
+      return { fromId: b.fromId, toId: b.toId, text: text(b.text) };
+    });
+  }
+
+  /* Section body from templateData fields; legacy records fall back to
+   * consumer content headings (## Summary etc.) when fields are absent. */
+  function sectionBody(component, fieldDefs) {
+    var parts = [];
+    fieldDefs.forEach(function (def) {
+      var v = fieldValue(component, [def[0]]);
+      var body = typeof v === 'string' ? text(v) : '';
+      if (body) parts.push('## ' + def[1] + '\n' + body);
+    });
+    if (parts.length) return parts.join('\n\n');
+    var content = typeof component.content === 'string' ? component.content : '';
+    if (!content.trim()) return '';
+    var wanted = {};
+    fieldDefs.forEach(function (def) { wanted[def[1].toLowerCase()] = def[1]; });
+    var sections = content.split(/^##\s+/m).slice(1);
+    sections.forEach(function (section) {
+      var nl = section.indexOf('\n');
+      var heading = (nl === -1 ? section : section.slice(0, nl)).trim();
+      var body = nl === -1 ? '' : section.slice(nl + 1).trim();
+      var label = wanted[heading.toLowerCase()];
+      if (label && body) parts.push('## ' + label + '\n' + body);
+    });
+    if (parts.length) return parts.join('\n\n');
+    /* No recognized headings: whole consumer content is the section,
+     * structured members/boxes are never in it (mirror excludes them). */
+    return content.trim();
+  }
+
+  function wrappedSection(name, body) {
+    var safeName = String(name || 'Unnamed').replace(/"/g, "'");
+    return '[character("' + safeName + '") {\n' + body + '\n}]';
+  }
+
+  function normalizeEnsembleRecord(component) {
+    var c = component || {};
+    var category = c.category || (c.templateData && c.templateData.entryType) || 'ensemble';
+    var kind = category === 'institution' ? 'institution' : 'ensemble';
+    var members = normalizeMembers(c);
+    var boxes = normalizeBoxes(c);
+    var memberBoxes = [];
+    var groupBoxes = [];
+    boxes.forEach(function (b) {
+      if (kind === 'institution' && b.toId === c.id) groupBoxes.push(b);
+      else memberBoxes.push(b);
+    });
+    var body = sectionBody(c, kind === 'institution' ? INSTITUTION_FIELDS : ENSEMBLE_FIELDS);
+    return {
+      id: c.id || '',
+      name: c.name || 'Unnamed',
+      kind: kind,
+      members: members,
+      memberIds: members.map(function (m) { return m.componentId; }),
+      boxes: memberBoxes,
+      groupBoxes: groupBoxes,
+      sectionText: body,
+      wrapped: body ? wrappedSection(c.name, body) : ''
+    };
+  }
+
+  function overrideKey(fromId, toId, ensembleIds) {
+    return fromId + '->' + toId + '|' + ensembleIds.slice().sort().join(',');
+  }
+
+  function planDistribution(input) {
+    input = input || {};
+    var ensembles = (input.ensembles || []).map(normalizeEnsembleRecord);
+    var institutions = (input.institutions || []).map(normalizeEnsembleRecord);
+    var staged = {};
+    (input.stagedIds || []).forEach(function (id) { staged[id] = true; });
+    var endpointMode = input.endpointMode === 'either' ? 'either' : 'both';
+    var priority = Array.isArray(input.priorityOrder) && input.priorityOrder.length
+      ? input.priorityOrder.filter(function (k) { return DEFAULT_PRIORITY.indexOf(k) !== -1; })
+      : DEFAULT_PRIORITY.slice();
+    DEFAULT_PRIORITY.forEach(function (k) { if (priority.indexOf(k) === -1) priority.push(k); });
+    var overrides = input.overrides || {};
+    var hasRelationships = input.hasRelationships || {};
+
+    var perMember = {};
+    var heldBack = [];
+    var conflicts = [];
+    var injectCount = 0;
+
+    function memberEntry(id) {
+      if (!perMember[id]) {
+        perMember[id] = {
+          blocks: [{ source: 'character', kind: 'character', text: null, fromId: id, toId: null, ensembleId: null }],
+          rawFallback: hasRelationships[id] === false
+        };
+      }
+      return perMember[id];
+    }
+
+    /* Institution member->group boxes: inject when the member is staged.
+     * The group endpoint is the institution itself, always "present"
+     * because it is attached. */
+    institutions.forEach(function (inst) {
+      inst.groupBoxes.forEach(function (box) {
+        if (!staged[box.fromId]) {
+          heldBack.push({ fromId: box.fromId, toId: box.toId, ensembleId: inst.id,
+            ensembleName: inst.name, kind: 'institution', reason: 'member not staged' });
+          return;
+        }
+        memberEntry(box.fromId).blocks.push({
+          source: inst.name, kind: 'institution', text: box.text,
+          fromId: box.fromId, toId: box.toId, ensembleId: inst.id
+        });
+        injectCount++;
+      });
+    });
+
+    /* Ensemble member->member boxes with conflict detection. */
+    var pairSources = {};
+    ensembles.forEach(function (ens) {
+      ens.boxes.forEach(function (box) {
+        var key = box.fromId + '->' + box.toId;
+        if (!pairSources[key]) pairSources[key] = [];
+        pairSources[key].push({ ensembleId: ens.id, ensembleName: ens.name, text: box.text,
+          fromId: box.fromId, toId: box.toId });
+      });
+    });
+
+    Object.keys(pairSources).forEach(function (key) {
+      var sources = pairSources[key];
+      var fromId = sources[0].fromId;
+      var toId = sources[0].toId;
+      var fromStaged = Boolean(staged[fromId]);
+      var toStaged = Boolean(staged[toId]);
+      var injectable = endpointMode === 'both' ? (fromStaged && toStaged) : (fromStaged || toStaged);
+      /* Boxes distribute to the from-member; in either mode a staged
+       * to-member with unstaged from-member has nobody to receive it. */
+      if (!fromStaged) injectable = false;
+
+      var distinctTexts = [];
+      sources.forEach(function (s) { if (distinctTexts.indexOf(s.text) === -1) distinctTexts.push(s.text); });
+      var isConflict = sources.length > 1 && distinctTexts.length > 1;
+      var ensembleIds = sources.map(function (s) { return s.ensembleId; });
+      var override = overrides[overrideKey(fromId, toId, ensembleIds)];
+
+      if (isConflict) {
+        conflicts.push({
+          fromId: fromId, toId: toId,
+          sources: sources.map(function (s) {
+            return { ensembleId: s.ensembleId, ensembleName: s.ensembleName, text: s.text };
+          }),
+          resolved: Boolean(override),
+          resolution: override ? clone(override) : null
+        });
+      }
+
+      if (!injectable) {
+        sources.forEach(function (s) {
+          heldBack.push({ fromId: fromId, toId: toId, ensembleId: s.ensembleId,
+            ensembleName: s.ensembleName, kind: 'ensemble',
+            reason: !fromStaged ? 'member not staged' : 'member not staged' });
+        });
+        return;
+      }
+
+      if (isConflict && override) {
+        var chosen = null;
+        if (override.choice === 'merged') {
+          chosen = { source: 'merged', ensembleId: null, text: text(override.text) };
+        } else {
+          var pick = sources.filter(function (s) { return s.ensembleId === override.ensembleId; })[0] ||
+            (override.choice === 'A' ? sources[0] : sources[1]);
+          if (pick) chosen = { source: pick.ensembleName, ensembleId: pick.ensembleId, text: pick.text };
+        }
+        if (chosen && chosen.text) {
+          memberEntry(fromId).blocks.push({
+            source: chosen.source, kind: 'ensemble', text: chosen.text,
+            fromId: fromId, toId: toId, ensembleId: chosen.ensembleId, override: true
+          });
+          injectCount++;
+        }
+        return;
+      }
+
+      if (isConflict) {
+        /* Unresolved: inject nothing for this pair until Bradley chooses.
+         * Checker warns; export is never blocked by the planner. */
+        sources.forEach(function (s) {
+          heldBack.push({ fromId: fromId, toId: toId, ensembleId: s.ensembleId,
+            ensembleName: s.ensembleName, kind: 'ensemble', reason: 'unresolved conflict' });
+        });
+        return;
+      }
+
+      /* Single source, or duplicate pair with identical text: inject once. */
+      var first = sources[0];
+      memberEntry(fromId).blocks.push({
+        source: first.ensembleName, kind: 'ensemble', text: first.text,
+        fromId: fromId, toId: toId, ensembleId: first.ensembleId
+      });
+      injectCount++;
+    });
+
+    /* Priority ordering per member; stable within a kind. */
+    Object.keys(perMember).forEach(function (id) {
+      var blocks = perMember[id].blocks;
+      perMember[id].blocks = blocks
+        .map(function (b, i) { return { b: b, i: i }; })
+        .sort(function (a, b2) {
+          var d = priority.indexOf(a.b.kind) - priority.indexOf(b2.b.kind);
+          return d !== 0 ? d : a.i - b2.i;
+        })
+        .map(function (x) { return x.b; });
+    });
+
+    var ensembleSections = ensembles.concat(institutions)
+      .filter(function (r) { return r.wrapped; })
+      .map(function (r) {
+        return { id: r.id, name: r.name, kind: r.kind, text: r.sectionText, wrapped: r.wrapped };
+      });
+
+    return {
+      perMember: perMember,
+      ensembleSections: ensembleSections,
+      conflicts: conflicts,
+      counts: { inject: injectCount, heldBack: heldBack.length },
+      heldBack: heldBack,
+      endpointMode: endpointMode,
+      priorityOrder: priority
+    };
+  }
+
+  var api = {
+    normalizeEnsembleRecord: normalizeEnsembleRecord,
+    planDistribution: planDistribution,
+    overrideKey: overrideKey,
+    DEFAULT_PRIORITY: DEFAULT_PRIORITY.slice()
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.AnansiEnsembleAssembly = api;
+})(typeof window !== 'undefined' ? window : globalThis);
