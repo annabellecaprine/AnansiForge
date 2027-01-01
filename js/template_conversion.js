@@ -415,7 +415,8 @@
       const value = record.fields ? record.fields[element.id] : undefined;
       const excludeStructured = (options.excludeStructuredFieldIds || []).includes(element.id);
       const rendered = excludeStructured
-        ? (value && typeof value === 'object' && !Array.isArray(value) ? cleanBody(value.text) : '')
+        ? (typeof value === 'string' ? cleanBody(value)
+          : value && typeof value === 'object' && !Array.isArray(value) ? cleanBody(value.text) : '')
         : renderStructured(value);
       if (cleanBody(rendered)) parts.push(`## ${element.label}\n\n${rendered.trim()}`);
     });
@@ -801,8 +802,21 @@
 
   function generatedMirror(state, template) {
     if (!template) return text(state.raw).trimEnd();
+    // Structured members/boxes are reference data, never mirror prose:
+    // exclude them by field type (ensemble/institution relationships
+    // included) as well as by the legacy structuredFieldIds marks, so
+    // members added in the picker do not duplicate into content.
+    // Legacy prose riding in {structured, text} still renders.
+    const exclude = new Set(state.structuredFieldIds || []);
+    const entryType = template.entryType || state.entryType;
+    (template.elements || []).forEach(el => {
+      if (!el || el.kind !== 'field') return;
+      if (el.type === 'members') exclude.add(el.id);
+      if (el.type === 'relationships' &&
+          (entryType === 'ensemble' || entryType === 'institution')) exclude.add(el.id);
+    });
     return generateMarkdown(state, template, {
-      excludeStructuredFieldIds: state.structuredFieldIds || []
+      excludeStructuredFieldIds: [...exclude]
     });
   }
 
@@ -925,6 +939,43 @@
       .forEach(key => {
         if (patch[key] === undefined && existing[key] !== undefined) payload[key] = clone(existing[key]);
       });
+    // Structured editor sync: when the template carries a members field
+    // (or ensemble/institution relationships) and the editor state holds
+    // structured data for it, the top-level reference fields follow the
+    // editor — members/memberIds/relationshipBoxes are the UUID
+    // interface assembly reads. Prose-only legacy values never sync
+    // (top-level preserved above); an explicit empty structured array
+    // syncs as empty so removing the last member sticks.
+    if (template && state && state.fields) {
+      const entryType = template.entryType || state.entryType;
+      const structuredOf = field => {
+        if (!field || !(field.id in state.fields)) return null;
+        const value = state.fields[field.id];
+        if (Array.isArray(value)) return value;
+        if (value && typeof value === 'object' && Array.isArray(value.structured)) return value.structured;
+        return null;
+      };
+      const index = fieldIndex(template);
+      const members = structuredOf(index.byType.get('members'));
+      if (members) {
+        const seen = new Set();
+        payload.members = members.filter(m => m && typeof m === 'object')
+          .map(m => ({ ...clone(m), componentId: m.componentId || m.id || '', role: m.role || '' }))
+          .filter(m => {
+            if (!m.componentId || seen.has(m.componentId)) return false;
+            seen.add(m.componentId);
+            return true;
+          });
+        payload.memberIds = payload.members.map(m => m.componentId);
+      }
+      if (entryType === 'ensemble' || entryType === 'institution') {
+        const boxes = structuredOf(index.byType.get('relationships'));
+        if (boxes) {
+          payload.relationshipBoxes = boxes.filter(b => b && typeof b === 'object')
+            .map(b => ({ ...clone(b), fromId: b.fromId || '', toId: b.toId || '', text: b.text || '' }));
+        }
+      }
+    }
     payload.templateData = buildTemplateData(state, template);
     payload.content = generatedMirror(state, template);
     return payload;

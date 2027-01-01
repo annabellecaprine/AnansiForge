@@ -576,12 +576,28 @@
     return mirror;
   }
 
+  // Character list for the structured Members picker (UUID references,
+  // never raw text). Loaded once, refreshed on each editor open; the
+  // picker re-renders when the list first arrives.
+  let templateCharacterList = null;
+  function loadTemplateCharacters() {
+    if (!window.ForgeDB || !window.ForgeDB.getAllComponents) return;
+    window.ForgeDB.getAllComponents().then(comps => {
+      const firstLoad = templateCharacterList === null;
+      templateCharacterList = (comps || [])
+        .filter(c => c && c.category === 'character')
+        .map(c => ({ id: c.id, name: c.name }));
+      if (firstLoad && templateSession && templateSession.active) renderTemplateSession();
+    }).catch(() => { if (templateCharacterList === null) templateCharacterList = []; });
+  }
+
   function renderTemplateSession() {
     if (!templateSession || !templateSession.active) return false;
     window.AnansiTemplateEditor.render(templateEditorMount(), {
       template: templateSession.template,
       state: templateSession.state,
       component: editingComponentSnapshot,
+      characters: templateCharacterList || [],
       conversion: window.AnansiTemplateConversion,
       onChange: () => {
         editorIsDirty = true;
@@ -621,6 +637,7 @@
           ? templateSession.lastMirror : C.generatedMirror(state, template),
         rawEdited: false
       };
+      loadTemplateCharacters();
       renderTemplateSession();
       const notices = [...resolved.warnings];
       if (state.unknownFieldIds.length || state.unknownNoteIds.length) {

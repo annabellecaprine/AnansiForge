@@ -129,6 +129,6 @@ assert(bee.indexOf('data-bee-preview')<bee.indexOf('data-bee-smart'));
 assert(bee.includes("rowsMount.addEventListener('input'"));
 assert(bee.includes('updatePreview();'));
 assert(bee.includes('writeConfirmMessage(prose,current)'));
-assert(index.includes('template_editor.js?v=4'));
+assert(index.includes('template_editor.js?v=5'));
 
 console.log('bee popup ok');
