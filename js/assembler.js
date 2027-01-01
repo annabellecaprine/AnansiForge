@@ -43,6 +43,12 @@
   let projectEnsembleEndpointMode = 'both';
   let projectRelationshipPriority = ['character', 'institution', 'ensemble'];
   let projectEnsembleOverrides = {};
+  // E6 slices 3+4 UI state: latest plan for health counts, frozen
+  // conflict order (never live re-sort under Bradley), merge drafts.
+  let latestEnsemblePlan = null;
+  let latestEnsembleNameById = {};
+  let frozenConflictKeys = [];
+  let ensembleMergeDrafts = {};
   let projectCastMode = 'baked';
   let projectDeliberateExclusions = [];
   let latestLorebookReceipt = null;
@@ -82,6 +88,8 @@
     projectEnsembleEndpointMode = settings.ensembleEndpointMode;
     projectRelationshipPriority = settings.relationshipPriority;
     projectEnsembleOverrides = settings.ensembleOverrides;
+    frozenConflictKeys = [];
+    ensembleMergeDrafts = {};
   }
   function resetEnsembleSettings() { applyEnsembleSettings(null); }
 
@@ -144,6 +152,190 @@
     plan._headingLabel = headingLabel;
     plan._nameForId = id => (nameById && nameById[id]) || id;
     return plan;
+  }
+
+  // --- E6 slices 3+4: Ensemble Assembly toggle/priority + Checker ---
+  // Approved mockup Dec 31: toggle On = both endpoints, live inject /
+  // held-back counts, reorderable relationship order; Checker warn-only
+  // with A/B side-by-side, merge-and-edit, project-only resolutions.
+  function ensembleInputCount(plan) {
+    if (!plan || !plan._inputs) return 0;
+    return plan._inputs.ensembles.length + plan._inputs.institutions.length;
+  }
+
+  function renderEnsembleAssembly(plan, nameById) {
+    const E = window.AnansiEnsembleAssembly;
+    const card = document.getElementById('assembler-ensemble-assembly');
+    const checker = document.getElementById('assembler-ensemble-checker');
+    if (!E || !card || !checker) return;
+    latestEnsemblePlan = plan || null;
+    latestEnsembleNameById = nameById || {};
+    const hasInputs = ensembleInputCount(plan) > 0;
+    const summary = E.planSummary(plan);
+    const bothOn = projectEnsembleEndpointMode !== 'either';
+
+    const priorityRows = projectRelationshipPriority.map((kind, i) => `
+      <div class="e6-priority-row">
+        <span>${i + 1} · ${escapeHTML(E.PRIORITY_LABELS[kind] || kind)}</span>
+        <span class="e6-priority-arrows">
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-e6-priority="${kind}" data-e6-dir="-1"
+            aria-label="Move ${escapeHTML(E.PRIORITY_LABELS[kind] || kind)} up" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-e6-priority="${kind}" data-e6-dir="1"
+            aria-label="Move ${escapeHTML(E.PRIORITY_LABELS[kind] || kind)} down" ${i === projectRelationshipPriority.length - 1 ? 'disabled' : ''}>↓</button>
+        </span>
+      </div>`).join('');
+
+    card.innerHTML = `
+      <h3>Ensemble Assembly</h3>
+      ${hasInputs ? '' : '<p class="card-desc">No ensembles or institutions staged or attached.</p>'}
+      <div class="e6-toggle-row">
+        <label class="e6-toggle-label" for="e6-endpoint-toggle">
+          <input type="checkbox" id="e6-endpoint-toggle" ${bothOn ? 'checked' : ''}>
+          <span>Require both members present<br>
+          <small style="color:var(--text-secondary);">Off = inject when either endpoint is staged</small></span>
+        </label>
+        <span class="e6-toggle-state" aria-live="polite">${bothOn ? '● On' : '○ Off'}</span>
+      </div>
+      <p class="e6-counts" aria-live="polite">${escapeHTML(summary.text)}</p>
+      <strong style="font-size:0.92rem;">Relationship order</strong>
+      <div class="e6-priority-rows">${priorityRows}</div>`;
+
+    // Never rebuild the Checker under an active merge edit: drafts and
+    // frozen order carry it, counts above still update in place.
+    const active = document.activeElement;
+    if (active && checker.contains(active) && active.classList.contains('e6-merge-text')) return;
+
+    if (!hasInputs) {
+      frozenConflictKeys = [];
+      checker.innerHTML = `
+        <h3>Ensemble Checker</h3>
+        <p class="card-desc">No ensembles or institutions staged or attached — nothing to check.</p>`;
+      return;
+    }
+
+    const ordered = E.orderConflicts(plan.conflicts || [], frozenConflictKeys);
+    frozenConflictKeys = ordered.keys;
+    const unresolved = ordered.conflicts.filter(c => !c.resolved).length;
+
+    if (!ordered.conflicts.length) {
+      checker.innerHTML = `
+        <h3>✓ Ensemble Checker</h3>
+        <p class="card-desc">✓ No conflicts — no pair appears in two attached ensembles with different text.</p>`;
+      return;
+    }
+
+    const nameFor = id => latestEnsembleNameById[id] || id;
+    const conflictHtml = ordered.conflicts.map(conflict => {
+      const key = E.conflictKey(conflict);
+      const sources = conflict.sources.map((s, i) => {
+        const letter = String.fromCharCode(65 + i);
+        const chosen = conflict.resolved && conflict.resolution &&
+          (conflict.resolution.choice === s.ensembleId || conflict.resolution.ensembleId === s.ensembleId ||
+           conflict.resolution.choice === letter);
+        return `
+          <div class="e6-conflict-source">
+            <strong>${letter} · ${escapeHTML(s.ensembleName)}</strong>
+            <p>${escapeHTML(s.text)}</p>
+            <button type="button" class="btn btn-secondary btn-sm" data-e6-use="${escapeHTML(s.ensembleId)}"
+              data-e6-conflict="${escapeHTML(key)}" aria-pressed="${chosen ? 'true' : 'false'}">Use ${letter}${chosen ? ' ✓' : ''}</button>
+          </div>`;
+      }).join('');
+      const draft = ensembleMergeDrafts[key] !== undefined
+        ? ensembleMergeDrafts[key]
+        : (conflict.resolved && conflict.resolution && conflict.resolution.choice === 'merged'
+          ? conflict.resolution.text : E.mergePrefill(conflict));
+      const status = conflict.resolved
+        ? `<span>✓ Resolved — using ${escapeHTML(E.resolutionLabel(conflict))}</span>
+           <button type="button" class="btn btn-ghost btn-sm" data-e6-clear="${escapeHTML(key)}">Clear resolution</button>`
+        : '<span>⚠ Unresolved — neither box injects until you choose</span>';
+      return `
+        <div class="e6-conflict${conflict.resolved ? ' e6-conflict-resolved' : ''}" data-e6-conflict-row="${escapeHTML(key)}">
+          <p style="margin:0;"><strong>${escapeHTML(nameFor(conflict.fromId))} → ${escapeHTML(nameFor(conflict.toId))}</strong>
+            appears in ${conflict.sources.length} attached ensembles.</p>
+          <p style="margin:6px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">${status}</p>
+          <div class="e6-conflict-sources">${sources}</div>
+          <div class="e6-merge">
+            <label for="e6-merge-${escapeHTML(key)}">Merge and edit</label>
+            <textarea id="e6-merge-${escapeHTML(key)}" class="mc-modal-input e6-merge-text" rows="2"
+              data-e6-merge="${escapeHTML(key)}">${escapeHTML(draft)}</textarea>
+            <button type="button" class="btn btn-secondary btn-sm" data-e6-save-merge="${escapeHTML(key)}">Save merge</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    checker.innerHTML = `
+      <h3>${unresolved ? '⚠' : '✓'} Ensemble Checker</h3>
+      <p class="card-desc">${unresolved} conflict${unresolved === 1 ? '' : 's'} · warn only, export never blocked</p>
+      ${conflictHtml}
+      <p class="e6-checker-note">Choice applies to this Project only. Source ensembles are never changed.</p>`;
+  }
+
+  function ensembleConflictByKey(key) {
+    const E = window.AnansiEnsembleAssembly;
+    if (!E || !latestEnsemblePlan) return null;
+    return (latestEnsemblePlan.conflicts || []).find(c => E.conflictKey(c) === key) || null;
+  }
+
+  function wireEnsembleAssembly() {
+    const card = document.getElementById('assembler-ensemble-assembly');
+    const checker = document.getElementById('assembler-ensemble-checker');
+    const E = window.AnansiEnsembleAssembly;
+    if (!E || !card || !checker || card.dataset.e6Wired) return;
+    card.dataset.e6Wired = '1';
+
+    card.addEventListener('change', (e) => {
+      if (e.target.id !== 'e6-endpoint-toggle') return;
+      projectEnsembleEndpointMode = e.target.checked ? 'both' : 'either';
+      markProjectDirty();
+      updateTokensEstimate();
+    });
+    card.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-e6-priority]');
+      if (!btn || btn.disabled) return;
+      projectRelationshipPriority = E.movePriority(
+        projectRelationshipPriority, btn.dataset.e6Priority, Number(btn.dataset.e6Dir));
+      markProjectDirty();
+      updateTokensEstimate();
+    });
+    checker.addEventListener('input', (e) => {
+      if (e.target.classList.contains('e6-merge-text')) {
+        ensembleMergeDrafts[e.target.dataset.e6Merge] = e.target.value;
+      }
+    });
+    checker.addEventListener('click', (e) => {
+      const useBtn = e.target.closest('[data-e6-use]');
+      const mergeBtn = e.target.closest('[data-e6-save-merge]');
+      const clearBtn = e.target.closest('[data-e6-clear]');
+      if (useBtn) {
+        const conflict = ensembleConflictByKey(useBtn.dataset.e6Conflict);
+        if (!conflict) return;
+        projectEnsembleOverrides = E.applyOverride(
+          projectEnsembleOverrides, conflict, { choice: useBtn.dataset.e6Use });
+      } else if (mergeBtn) {
+        const key = mergeBtn.dataset.e6SaveMerge;
+        const conflict = ensembleConflictByKey(key);
+        if (!conflict) return;
+        const area = checker.querySelector(`[data-e6-merge="${CSS.escape(key)}"]`);
+        const textValue = area ? area.value.trim() : '';
+        if (!textValue) {
+          if (window.showToast) window.showToast('Merged text is empty — nothing saved.', 'error');
+          return;
+        }
+        ensembleMergeDrafts[key] = textValue;
+        projectEnsembleOverrides = E.applyOverride(
+          projectEnsembleOverrides, conflict, { choice: 'merged', text: textValue });
+      } else if (clearBtn) {
+        const conflict = ensembleConflictByKey(clearBtn.dataset.e6Clear);
+        if (!conflict) return;
+        projectEnsembleOverrides = E.applyOverride(projectEnsembleOverrides, conflict, null);
+      } else {
+        return;
+      }
+      // Persist via the existing project patch/autosave path; export is
+      // never blocked by a Checker state.
+      markProjectDirty();
+      updateTokensEstimate();
+    });
   }
 
   // Tweak Modal elements
@@ -322,6 +514,7 @@
   }
 
   function initAssembler() {
+    wireEnsembleAssembly();
     btnAddRelation.addEventListener('click', addRelationRow);
     document.getElementById('btn-assembler-bio-builder')?.addEventListener('click', async () => {
       // Save first if this is an unsaved project so the builder has a bot.
@@ -575,6 +768,7 @@
         else mappings[id] = 'personality';
 
         renderDrawer();
+        if (assemblerView.classList.contains('active')) renderAssemblerScreen();
         markProjectDirty();
         if (window.showToast) window.showToast(`Staged "${comp.name}"`, 'success');
       }
@@ -1256,6 +1450,17 @@
       });
     }
 
+    // 5a. Ensemble Checker conflicts — warn only, export never blocked.
+    const unresolvedConflicts = latestEnsemblePlan
+      ? (latestEnsemblePlan.conflicts || []).filter(c => !c.resolved).length : 0;
+    if (unresolvedConflicts > 0) {
+      checks.push({
+        type: 'warning',
+        icon: '⚠️',
+        text: `Ensemble Checker: ${unresolvedConflicts} unresolved relationship conflict${unresolvedConflicts === 1 ? '' : 's'} — neither box injects until resolved in the Ensemble Checker card. Export is not blocked.`
+      });
+    }
+
     // 5b. Companion checks (Bonded Companion category, spec §3.5) — warnings only.
     // A companion is a Vault component with category 'companion', compiled to
     // Personality like a character. These checks only flag setups the author
@@ -1615,6 +1820,8 @@
         all.forEach(c => { nameById[c.id] = c.name.split(' - ')[0]; });
         const plan = buildEnsemblePlan(stagedComps, attachedComps, nameById);
         if (plan) totalLength += E.plannedTextLength(plan, plan._nameForId);
+        // E6 UI refresh rides this existing stage/attach/settings path.
+        renderEnsembleAssembly(plan, nameById);
       }
       totalTokensBadge.textContent = `${Math.round(totalLength / 4)} tokens`;
       runHealthCheck(all);

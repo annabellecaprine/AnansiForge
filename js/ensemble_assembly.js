@@ -257,8 +257,11 @@
         if (override.choice === 'merged') {
           chosen = { source: 'merged', ensembleId: null, text: text(override.text) };
         } else {
-          var pick = sources.filter(function (s) { return s.ensembleId === override.ensembleId; })[0] ||
-            (override.choice === 'A' ? sources[0] : sources[1]);
+          /* Checker writes {choice: ensembleId}; legacy {ensembleId} and
+           * {choice:'A'|'B'} shapes keep working. */
+          var pick = sources.filter(function (s) {
+            return s.ensembleId === override.ensembleId || s.ensembleId === override.choice;
+          })[0] || (override.choice === 'A' ? sources[0] : sources[1]);
           if (pick) chosen = { source: pick.ensembleName, ensembleId: pick.ensembleId, text: pick.text };
         }
         if (chosen && chosen.text) {
@@ -439,6 +442,93 @@
     return total;
   }
 
+  /* --- Slices 3+4 UI helpers (pure; assembler renders) --- */
+
+  var PRIORITY_LABELS = {
+    character: "Character's own Relationships",
+    institution: 'Institution — member to group',
+    ensemble: 'Ensemble — member to member'
+  };
+
+  function conflictKey(conflict) {
+    return overrideKey(conflict.fromId, conflict.toId,
+      (conflict.sources || []).map(function (s) { return s.ensembleId; }));
+  }
+
+  /* Move one priority kind up (-1) or down (+1); returns a new order,
+   * never mutates the input. Unknown kind / edge move = unchanged copy. */
+  function movePriority(order, kind, dir) {
+    var next = (Array.isArray(order) ? order : DEFAULT_PRIORITY).slice();
+    var i = next.indexOf(kind);
+    var j = i + (dir < 0 ? -1 : 1);
+    if (i === -1 || j < 0 || j >= next.length) return next;
+    next[i] = next[j];
+    next[j] = kind;
+    return next;
+  }
+
+  /* Apply a Checker resolution to an overrides map, returning a new map.
+   * resolution: {choice: ensembleId} | {choice:'merged', text} | null
+   * (null clears back to unresolved). Source ensembles never mutated. */
+  function applyOverride(overrides, conflict, resolution) {
+    var next = clone(overrides || {});
+    var key = conflictKey(conflict);
+    if (!resolution) delete next[key];
+    else if (resolution.choice === 'merged') {
+      next[key] = { choice: 'merged', text: text(resolution.text) };
+    } else {
+      next[key] = { choice: resolution.choice };
+    }
+    return next;
+  }
+
+  function mergePrefill(conflict) {
+    return (conflict.sources || []).map(function (s) { return s.text; }).join(' — ');
+  }
+
+  /* Freeze conflict order while editing: known keys keep their place,
+   * new conflicts append in plan order, vanished ones drop. Returns
+   * {conflicts: ordered, keys: frozen order for next render}. */
+  function orderConflicts(conflicts, frozenKeys) {
+    var byKey = {};
+    (conflicts || []).forEach(function (c) { byKey[conflictKey(c)] = c; });
+    var keys = (frozenKeys || []).filter(function (k) { return byKey[k]; });
+    (conflicts || []).forEach(function (c) {
+      var k = conflictKey(c);
+      if (keys.indexOf(k) === -1) keys.push(k);
+    });
+    return { conflicts: keys.map(function (k) { return byKey[k]; }), keys: keys };
+  }
+
+  function planSummary(plan) {
+    if (!plan) return { inject: 0, heldBack: 0, memberNotStaged: 0, unresolved: 0,
+      text: '0 boxes will inject · 0 held back' };
+    var memberNotStaged = 0;
+    var unresolved = 0;
+    (plan.heldBack || []).forEach(function (h) {
+      if (h.reason === 'unresolved conflict') unresolved++;
+      else memberNotStaged++;
+    });
+    var parts = [plan.counts.inject + ' boxes will inject'];
+    if (memberNotStaged) parts.push(memberNotStaged + ' held back — member not staged');
+    if (unresolved) parts.push(unresolved + ' held back — unresolved conflict');
+    if (!memberNotStaged && !unresolved) parts.push('0 held back');
+    return { inject: plan.counts.inject, heldBack: plan.counts.heldBack,
+      memberNotStaged: memberNotStaged, unresolved: unresolved, text: parts.join(' · ') };
+  }
+
+  function resolutionLabel(conflict) {
+    if (!conflict || !conflict.resolved || !conflict.resolution) return '';
+    var r = conflict.resolution;
+    if (r.choice === 'merged') return 'merged text';
+    var idx = (conflict.sources || []).findIndex(function (s) {
+      return s.ensembleId === r.choice || s.ensembleId === r.ensembleId;
+    });
+    if (idx === -1 && (r.choice === 'A' || r.choice === 'B')) idx = r.choice === 'A' ? 0 : 1;
+    if (idx === -1) return 'a chosen source';
+    return String.fromCharCode(65 + idx) + ' (' + conflict.sources[idx].ensembleName + ')';
+  }
+
   var api = {
     normalizeEnsembleRecord: normalizeEnsembleRecord,
     planDistribution: planDistribution,
@@ -450,6 +540,14 @@
     formatBlock: formatBlock,
     appendDistributedBlocks: appendDistributedBlocks,
     plannedTextLength: plannedTextLength,
+    conflictKey: conflictKey,
+    movePriority: movePriority,
+    applyOverride: applyOverride,
+    mergePrefill: mergePrefill,
+    orderConflicts: orderConflicts,
+    planSummary: planSummary,
+    resolutionLabel: resolutionLabel,
+    PRIORITY_LABELS: clone(PRIORITY_LABELS),
     DEFAULT_PRIORITY: DEFAULT_PRIORITY.slice()
   };
 

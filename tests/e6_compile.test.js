@@ -148,10 +148,10 @@ assert(planned >= plan.ensembleSections.reduce((n, s) => n + s.wrapped.length, 0
 const root = path.join(__dirname, '..');
 const assembler = fs.readFileSync(path.join(root, 'js/assembler.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-assert(index.indexOf('js/ensemble_assembly.js?v=1') !== -1);
+assert(index.indexOf('js/ensemble_assembly.js?v=2') !== -1);
 assert(index.indexOf('js/ensemble_assembly.js') < index.indexOf('js/assembler.js'),
   'planner loads before assembler');
-assert(index.includes('js/assembler.js?v=20.6.0'));
+assert(index.includes('js/assembler.js?v=20.7.0'));
 assert(assembler.includes('buildEnsemblePlan(stagedComps, attachedComps, nameById)'));
 assert(assembler.includes('E.isEnsembleCategory(comp.category)'),
   'staged ensemble excluded from whole-content buckets');
