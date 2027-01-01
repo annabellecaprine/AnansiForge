@@ -128,7 +128,7 @@ assert.ok(app.includes('prefill.templateData'), 'editor prefill carries template
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 assert.ok(index.includes('js/delphi.js?v=19.10.3'));
-assert.ok(index.includes('js/parlor.js?v=17.4'));
+assert.ok(index.includes('js/parlor.js?v=17.5'));
 assert.ok(index.includes('js/template_conversion.js?v=8'));
 assert.ok(index.includes('js/app.js?v=19.43'));
 

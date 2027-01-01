@@ -46,6 +46,42 @@ FIELD GUIDANCE (draft each as its template field ID from the shape below; omit f
 ## Notes
 (Catchall — anything that does not fit another section.)`,
     
+    companion: `A bonded companion is a distinct presence with its own temperament, perception, agency, and limits—not a power list attached to a host and not a second full character competing for the scene. Design it host-agnostic by default: the same companion may attach to {{User}}, attach to a named character, or remain unattached until a variant is made for a particular host. Keep host-specific history, affection, obedience, and shared identity out of the reusable base unless the creator explicitly chooses a host-specific variant.
+
+FIELD GUIDANCE (draft each as its template field ID from the shape below; omit fields that add nothing; never invent filler):
+## Overview
+(What the companion is, where it comes from, why it exists, and the role it naturally plays beside a host. Nature and purpose before powers.)
+
+## Personality
+(Temperament, values, humour, emotional shape, quirks, and how it relates to others. Give it a recognizable inner life without making every scene about it.)
+
+## Perception
+(What it notices, misses, misunderstands, or interprets differently because of its nature. Include sensory limits and the lens through which it reads people and danger.)
+
+## Communication
+(How it speaks or signals, its voice and cadence, when it stays silent, who can hear or understand it, and how communication changes under stress.)
+
+## Agency
+(What it may choose, refuse, initiate, or negotiate; what needs host permission; how control is offered, transferred, interrupted, and returned. For a {{User}}-bonded companion, frame the default positively: the companion offers perception, counsel, warning, and action through its own nature while the player keeps authorship of the player's voluntary decisions, dialogue, thoughts, and feelings.)
+
+## Manifestation
+(How it appears, is sensed, occupies space, withdraws, or makes itself known. Include visibility, physicality, and what changes when it is dormant or fully present.)
+
+## Capabilities
+(Primary, passive, and support abilities; resource needs; vulnerabilities; hard limits and costs. Separate companion abilities from host abilities, and distinguish what it can do from what it chooses to do.)
+
+## Initiative
+(When it acts without being asked, what prompts a warning or intervention, how forcefully it escalates, and where it deliberately waits. Initiative should create traction and meaningful choices while preserving the host player's agency.)
+
+## Combined Identity
+(How companion and host change one another over time: shared habits, blended instincts, friction, dependence, growth, and the boundary that keeps them distinct people/presences.)
+
+## Bond Defaults
+(Reusable starting assumptions only: how a bond ordinarily begins, what trust or access starts open or closed, and what a host-specific variant will later fill in. Leave particular-host affection, history, and obedience blank-to-fill unless the creator asks for a variant.)
+
+## Notes
+(Private catchall for agency, communication, or continuity rules that must travel with the companion. Never compiled.)`,
+
     bio: `A bio is the character's lived detail, not a résumé or an encyclopedia.
 Write specific, observable facts: what they do, what they notice, how they react, what they want, what they fear — the material that lets an LLM portray them distinctly, not generic virtues. Past events only where they explain present behavior. Avoid lists of adjectives and generic trait claims; prefer concrete habits, choices, and contradictions.`,
     
@@ -55,40 +91,62 @@ It should establish immediate scene hook, sensory context, character voice, and 
     setting: `Focus on assumptions, atmosphere, and constraints rather than encyclopedic details.
 Identify: What makes the setting unique? What does everyone in the world already know? What rules shape everyday life? What themes emerge? What conflicts drive stories?`,
     
-    organization: `An organization earns a record only when it is FEATURED in the story AND carries a rule or a tone. If you cannot state the rule or the tone, do not create the org; if the story does not live there, do not create it either. Do not write description bulk — no Mission / Structure / Environment / Strengths / Weaknesses sections.
+    institution: `An institution or featured place earns a record when stories live there and it carries a rule, a tone, or a way of belonging. Institutions are the place and its governing culture: a headquarters, school, agency, ship, household, faction seat, or other location whose rules shape scenes. Write the lived pressure of the place, not description bulk.
 
 FIELD GUIDANCE (draft each as its template field ID from the shape below; omit a field only if it truly adds nothing — never invent filler):
+## Identity
+(What this institution/place is, whose it is, and why it matters in play.)
+
 ## The Rule
-(The code or doctrine, stated as must / must-not.)
+(The code, doctrine, or governing principle, stated as must / must-not.)
 
 ## Tone
 (How scenes feel inside it, distinct from outside it.)
 
+## What Matters Here
+(Values, status, rituals, details, and story kinds this place rewards or notices.)
+
+## Rules of the Place
+(Formal and informal rules for behaviour, access, secrecy, rank, hospitality, and daily life.)
+
 ## Guardrail
-(What it must never be flattened into.)
+(What it must never be flattened into; portrayal boundaries that keep the place true.)
 
 ## Entry / Consequences
-(Who gets in, and what happens when the rules break.)
+(Who gets in, how belonging is earned or lost, and what happens when rules break.)
+
+## Associated Characters
+(Structured members only when the creator names existing characters. Do not invent UUIDs or prose member lists; leave structured membership for the editor picker if identities are not supplied.)
+
+## Relationships
+(Each associated member's relationship to the institution/group as a whole. Structured boxes are completed in the editor; prose here should stay general and reusable.)
 
 ## Canon Facts
-(Only version-specific facts, and only what is not already in the universe brief. Omit if there is nothing to add.)
+(Only version-specific facts not already carried elsewhere. Omit if there is nothing to add.)
 
-For a featured LOCATION (a headquarters, a ship, a home base), use the location shape instead:
-## Identity
-(One line: what it is and whose it is.)
-## Tone
-(As above.)
-## What Matters Here
-(What kind of stories and details matter in this location, because it is featured.)
-## Rules of the Place
-(Must / must-not for how people behave here.)
-## Guardrail
-(As above.)
-## People Here
-(Only the dynamics that matter, not an org chart.)
-## Canon Facts
-(As above.)`,
-    
+## Notes
+(Private working notes. Never compiled.)`,
+
+    ensemble: `An ensemble is the team: the collective identity, shared facts, guardrails, and nuanced member-to-member relationships that make these people function as a group. It is not the place they occupy and not a roster with adjectives. Capture how the team holds together, where it strains, and what changes when particular members are present.
+
+FIELD GUIDANCE (draft each as its template field ID from the shape below; omit a field only if it truly adds nothing — never invent filler):
+## Summary
+(What this team is, why it exists, and the collective promise or tension that holds it together.)
+
+## Facts
+(Shared history, operating assumptions, resources, rituals, reputation, and facts every member scene can rely on.)
+
+## Guardrails
+(Portrayal boundaries for the ensemble: what the team dynamic must preserve and what it must never flatten into.)
+
+## Members
+(Structured members only when the creator names existing characters. Do not invent UUIDs or prose member lists; leave structured membership for the editor picker if identities are not supplied.)
+
+## Relationships
+(Nuanced member-to-member dynamics: trust, rivalry, protection, obligation, friction, and unresolved history. Structured one-way boxes are completed in the editor; prose here should name the dynamics that matter without inventing pairings.)
+
+## Notes
+(Private working notes. Never compiled.)`,
     rules: `Scenario Rules define the framework of tone, genre, AI expectations, narrative constraints, and canon flexibility.
 Avoid describing individual characters or setting histories here. Focus purely on prompts, rules, formatting directives, or system instructions.`,
     
@@ -134,6 +192,16 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
       }
     });
     btnSaveAll.addEventListener('click', saveAssetToVault);
+    outputCategory.addEventListener('change', () => {
+      assetCategory = normalizeForgeCategory(outputCategory.value);
+      outputCategory.value = assetCategory;
+      if (currentDraft && (currentDraft.fields || currentDraft.content)) {
+        const draft = currentDraft.fields ? { name: outputName.value, fields: currentDraft.fields } : { name: outputName.value, content: outputContent.value };
+        const mapped = mapDraft(draft, assetCategory);
+        currentDraft = { ...currentDraft, content: mapped.content, templateData: mapped.templateData, mirror: mapped.content };
+        outputContent.value = mapped.content || '';
+      }
+    });
 
     // Attachment buttons
     document.getElementById('btn-attach-component')?.addEventListener('click', () => openAttachModal('component'));
@@ -198,7 +266,7 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
       }));
     } else {
       items = (await window.ForgeDB.getAllComponents()).map(c => ({
-        id: c.id, type: 'component', name: c.name, category: c.category, role: c.tracker?.role, universe: c.tracker?.universe, lineage: c.lineage, meta: `${c.category}${c.tracker?.role ? ' · ' + c.tracker.role : ''}`, item: c
+        id: c.id, type: 'component', name: c.name, category: normalizeForgeCategory(c.category), legacyCategory: c.category, role: c.tracker?.role, universe: c.tracker?.universe, lineage: c.lineage, meta: `${normalizeForgeCategory(c.category)}${c.tracker?.role ? ' · ' + c.tracker.role : ''}`, item: c
       }));
     }
 
@@ -235,7 +303,9 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
           if (anchoredItems.some(a => a.id === id)) {
             anchoredItems = anchoredItems.filter(a => a.id !== id);
           } else {
-            let contentText = target.item.content;
+            let contentText = target.type === 'component' && window.AnansiTemplateConversion?.consumerContent
+              ? window.AnansiTemplateConversion.consumerContent(target.item)
+              : target.item.content;
             if (!contentText && target.type === 'project') {
               const compCount = (target.item.componentIds || []).length;
               contentText = `Project: "${target.name}" (${compCount} components staged).\nNotes: ${target.item.notes || 'None'}`;
@@ -244,7 +314,8 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
               id: target.id,
               type: target.type,
               name: target.name,
-              category: target.category,
+              category: normalizeForgeCategory(target.category),
+              legacyCategory: target.legacyCategory || target.category,
               role: target.role,
               universe: target.universe,
               lineage: target.lineage,
@@ -272,6 +343,13 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
     searchInput.oninput = () => renderList(searchInput.value);
   }
 
+  // Legacy category mapping note: older records/drafts may say
+  // "organization"; AI Forge treats that legacy category as Institution
+  // while preserving the original anchored record unchanged.
+  function normalizeForgeCategory(category) {
+    return category === 'organization' ? 'institution' : category;
+  }
+
   // E7: AI Forge drafts against the author's current template shape.
   const ENTRY_TYPE_BY_CATEGORY = {
     character: 'character', companion: 'companion', scenario: 'scenario',
@@ -282,7 +360,7 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
 
   function templateShapeFor(category) {
     const C = window.AnansiTemplateConversion;
-    const entryType = ENTRY_TYPE_BY_CATEGORY[category] || category;
+    const entryType = ENTRY_TYPE_BY_CATEGORY[normalizeForgeCategory(category)] || normalizeForgeCategory(category);
     if (!C) return { entryType, template: null, summary: '' };
     let raw = null;
     try { raw = localStorage.getItem(C.SAVED_SHAPE_KEY); } catch (e) { raw = null; }
@@ -305,7 +383,7 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
     if (anchoredItems.length === 0) return '';
     let text = `\n\n## ANCHORED CONTEXT / CANON REFERENCE MATERIAL:\nThe user has explicitly anchored the following existing records as canonical reference material for this session. Maintain strict narrative, tone, relationship, and trait consistency with these anchored assets:\n`;
     anchoredItems.forEach(item => {
-      text += `\n### [${item.type.toUpperCase()}] "${item.name}"${item.universe ? ` (Universe: ${item.universe})` : ''}${item.role ? ` (Role: ${item.role})` : ''}:\n${(item.content || '').substring(0, 1500)}\n`;
+      text += `\n### [${item.type.toUpperCase()}] "${item.name}"${item.category ? ` (Category: ${normalizeForgeCategory(item.category)})` : ''}${item.universe ? ` (Universe: ${item.universe})` : ''}${item.role ? ` (Role: ${item.role})` : ''}:\n${(item.content || '').substring(0, 1500)}\n`;
     });
     return text;
   }
@@ -351,7 +429,9 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
           <option value="bio">📝 Character Bio (Appearance / Background)</option>
           <option value="initial_message">💬 Initial Message (Greeting hook)</option>
           <option value="setting">🌍 Setting (Location / Worldbuilding)</option>
-          <option value="organization">🤝 Organization (Faction / Group)</option>
+          <option value="companion">🔗 Companion (Bonded presence)</option>
+          <option value="institution">🏛 Institution / Location (Place / governing culture)</option>
+          <option value="ensemble">👥 Ensemble (Team / relationships)</option>
           <option value="rules">📜 Scenario Rules (Directives / Guidelines)</option>
           <option value="lore">📚 Lore Entry (Species / History / Trivia)</option>
         </select>
@@ -373,8 +453,8 @@ Ensure it is structured clearly, emphasizing how it interacts with characters an
   }
 
   function startForgeSession(category, seed) {
-    assetCategory = category;
-    outputCategory.value = category;
+    assetCategory = normalizeForgeCategory(category);
+    outputCategory.value = assetCategory;
     
     // Clear chat log and show user seed
     chatLog.innerHTML = '';
@@ -662,7 +742,9 @@ Always keep the "draft" object up-to-date. Draft by field ID in "draft.fields" u
   async function saveAssetToVault() {
     const name = outputName.value.trim();
     const content = outputContent.value.trim();
-    const category = outputCategory.value;
+    const category = normalizeForgeCategory(outputCategory.value);
+    assetCategory = category;
+    outputCategory.value = category;
     const lineage = outputLineage.value.trim();
 
     if (!name || !content) {
