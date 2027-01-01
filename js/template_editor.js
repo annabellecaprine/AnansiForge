@@ -60,6 +60,8 @@
       ${summary}
       <textarea id="template-field-${escapeHTML(element.id)}" ${dataAttr} rows="${rows}"
         placeholder="${escapeHTML(element.guidance || '')}">${escapeHTML(conversion.fieldText(value))}</textarea>
+      ${element.type === 'appearance' ? `<div><button type="button" class="secondary small" id="template-cross-pollinator-export">🌸 Send appearance to Gallery (trait proposal)</button></div>
+      <p class="template-editor-help" id="template-cross-pollinator-status" role="status">Cross-pollinator tags Age/Skin/Face/Eyes/Hair/Build/Signature/Palette/Actor anchor from Appearance and sends directly to Gallery inbox on shared origin. Forge keeps personality; Gallery keeps art.</p>` : ''}
     </div>`;
   }
 
@@ -130,6 +132,9 @@
     }
     mount.innerHTML = `<div class="template-editor-grid">${notices.join('')}${body}</div>`;
     mount.style.display = 'block';
+    if (typeof window !== 'undefined' && window.AnansiCrossPollinator) {
+      window.AnansiCrossPollinator.wire();
+    }
   }
 
   const api = { render, ROWS, escapeHTML, structuredSummary };

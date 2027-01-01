@@ -61,13 +61,22 @@ function downloadProposal(proposal){
  document.body.appendChild(a);a.click();a.remove();
  setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
 }
+function appearanceValue(){
+ var dynamic=document.querySelector('[data-template-field="ACS-CHAR-APPEARANCE"]');
+ if(dynamic)return dynamic.value||'';
+ return (document.getElementById('char-appearance')||{}).value||'';
+}
 function wire(){
- var btn=document.getElementById('cross-pollinator-export');
+ [['cross-pollinator-export','cross-pollinator-status'],
+  ['template-cross-pollinator-export','template-cross-pollinator-status']]
+ .forEach(function(pair){wireButton(pair[0],pair[1]);});
+}
+function wireButton(btnId,statusId){
+ var btn=document.getElementById(btnId);
  if(!btn||btn.dataset.wired)return;btn.dataset.wired='1';
- var status=document.getElementById('cross-pollinator-status');
+ var status=document.getElementById(statusId);
  function currentKey(){
-  return ((document.getElementById('comp-name')||{}).value||'')+'\n'+
-   ((document.getElementById('char-appearance')||{}).value||'');
+  return ((document.getElementById('comp-name')||{}).value||'')+'\n'+appearanceValue();
  }
  var lastKey=currentKey(),dirty=false;
  function resetIfSwitched(){
@@ -82,7 +91,7 @@ function wire(){
  setInterval(resetIfSwitched,500);
  btn.addEventListener('click',async function(){
   var name=(document.getElementById('comp-name')||{}).value||'';
-  var appearance=(document.getElementById('char-appearance')||{}).value||'';
+  var appearance=appearanceValue();
   var proposal=buildGalleryTraitProposal({name:name,appearance:appearance});
    try{var ids=await window.ForgeDB.getAllIdentities();var m=ids.filter(function(i){return i.name===name;});
      if(m.length===1)proposal.characters[0].forgeIdentity={uuid:m[0].uuid,slug:m[0].slug};}catch(e){}
