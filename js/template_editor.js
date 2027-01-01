@@ -60,8 +60,8 @@
       ${summary}
       <textarea id="template-field-${escapeHTML(element.id)}" ${dataAttr} rows="${rows}"
         placeholder="${escapeHTML(element.guidance || '')}">${escapeHTML(conversion.fieldText(value))}</textarea>
-      ${element.type === 'appearance' ? `<div><button type="button" class="secondary small" id="template-cross-pollinator-export">🌸 Send appearance to Gallery (trait proposal)</button></div>
-      <p class="template-editor-help" id="template-cross-pollinator-status" role="status">Cross-pollinator tags Age/Skin/Face/Eyes/Hair/Build/Signature/Palette/Actor anchor from Appearance and sends directly to Gallery inbox on shared origin. Forge keeps personality; Gallery keeps art.</p>` : ''}
+      ${element.type === 'appearance' ? `<div><button type="button" class="secondary small" id="template-cross-pollinator-export">🐝 Send appearance to Gallery</button></div>
+      <p class="template-editor-help" id="template-cross-pollinator-status" role="status">🐝 Bee popup reviews Age/Skin/Face/Eyes/Hair/Build/Signature/Palette/Actor anchor from Appearance before sending to Gallery inbox on shared origin. Forge keeps personality; Gallery keeps art.</p>` : ''}
     </div>`;
   }
 
