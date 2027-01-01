@@ -43,12 +43,41 @@ function rowsFromAppearance(appearance){
 
 /* Pure helper: Gallery-style appearance prose from edited rows. Long values
    carry the prose; Short is the fallback when Long was left empty. Actor
-   anchor is identity metadata, not appearance prose. */
+   anchor is identity metadata, not appearance prose. Fragment segments fully
+   contained in a longer segment are dropped (case-insensitive,
+   punctuation-normalized) so overlapping extractions do not stutter; the
+   longest survivor keeps its place. No other prose rewriting. */
+function normalizeSegment(v){
+ return String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+}
 function appearanceFromRows(rows){
- return (Array.isArray(rows)?rows:[])
+ var segments=(Array.isArray(rows)?rows:[])
   .filter(function(r){return r&&r.id!==ACTOR_DEF[0]&&rowHasValue(r);})
-  .map(function(r){return String(r.long||'').trim()?r.long:r.short;})
-  .join('; ');
+  .map(function(r){return String(r.long||'').trim()?r.long:r.short;});
+ var normalized=segments.map(normalizeSegment);
+ return segments.filter(function(segment,i){
+  if(!normalized[i])return false;
+  return !normalized.some(function(other,j){
+   if(j===i||!other)return false;
+   if(other.length>normalized[i].length)return other.indexOf(normalized[i])!==-1;
+   return other===normalized[i]&&j<i;
+  });
+ }).join('; ');
+}
+
+/* Pure helper: informed Write-to-Appearance confirmation. Shows the preview
+   that will be written and the current Appearance first line, each truncated
+   sensibly, so the overwrite decision is made with eyes open. */
+function truncateForConfirm(v,max){
+ var text=String(v||'').trim();
+ return text.length>max?text.slice(0,max-1).trim()+'…':text;
+}
+function writeConfirmMessage(prose,current){
+ var firstLine=String(current||'').split(/\r?\n/)[0];
+ return 'Replace the current Appearance text with this preview?\n\n'+
+  'Current Appearance begins: '+truncateForConfirm(firstLine,200)+'\n\n'+
+  'Appearance preview: '+truncateForConfirm(prose,500)+'\n\n'+
+  'This does not save the record or send anything to Gallery.';
 }
 
 /* Pure helper: SAME proposal shape the sight-unseen sender produced, built
@@ -162,6 +191,9 @@ function ensureStyles(){
   '.bee-popup-table{display:grid;grid-template-columns:120px minmax(0,1fr) minmax(0,1.4fr);gap:8px;align-items:center}',
   '@media (max-width:560px){.bee-popup-table{grid-template-columns:86px minmax(0,1fr) minmax(0,1.2fr)}}',
   '.bee-popup-table input{width:100%;box-sizing:border-box}',
+  '.bee-popup-preview{margin-top:14px}',
+  '.bee-popup-preview label{display:block;font-weight:600;margin-bottom:6px}',
+  '.bee-popup-preview textarea{width:100%;box-sizing:border-box;min-height:64px;resize:vertical}',
   '.bee-popup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}',
   '.bee-popup-status{margin:10px 0 0;line-height:1.45}'
  ].join('\n');
@@ -190,6 +222,11 @@ function openBeePopup(options){
     '<strong>Trait</strong><strong>Short</strong><strong>Long</strong>'+
     '<span data-bee-rows style="display:contents"></span>'+
    '</div>'+
+   '<div class="bee-popup-preview">'+
+    '<label for="bee-appearance-preview">Appearance preview (what Write to Appearance will use)</label>'+
+    '<textarea id="bee-appearance-preview" data-bee-preview readonly '+
+     'placeholder="Nothing yet — fill a trait row to preview the Appearance text."></textarea>'+
+   '</div>'+
    '<div class="bee-popup-actions">'+
     '<button type="button" class="secondary small" data-bee-smart>✨ Smart Fill empty fields</button>'+
     '<button type="button" class="secondary small" data-bee-write>Write to Appearance</button>'+
@@ -203,6 +240,14 @@ function openBeePopup(options){
 
  var rowsMount=overlay.querySelector('[data-bee-rows]');
  var popupStatus=overlay.querySelector('[data-bee-status]');
+ var previewEl=overlay.querySelector('[data-bee-preview]');
+ function updatePreview(){
+  if(previewEl)previewEl.value=appearanceFromRows(rows);
+ }
+ rowsMount.addEventListener('input',function(){
+  readRows();
+  updatePreview();
+ });
  function renderRows(){
   rowsMount.innerHTML=rows.map(function(r,i){
    return '<span>'+escapeHTML(r.trait)+'</span>'+
@@ -211,6 +256,7 @@ function openBeePopup(options){
     '<input type="text" data-bee-row="'+i+'" data-bee-key="long" value="'+escapeHTML(r.long)+
      '" aria-label="'+escapeHTML(r.trait)+' long">';
   }).join('');
+  updatePreview();
  }
  function readRows(){
   overlay.querySelectorAll('[data-bee-row]').forEach(function(input){
@@ -262,7 +308,7 @@ function openBeePopup(options){
   }
   var current=field.value||'';
   if(current.trim()&&current!==prose&&!window.confirm(
-    'Replace the current Appearance text with the edited trait rows? This does not save the record or send anything to Gallery.')){
+    writeConfirmMessage(prose,current))){
    popupStatus.textContent='○ Write cancelled; Appearance unchanged.';
    return;
   }
@@ -337,6 +383,7 @@ function wireButton(btnId,statusId){
 var api={buildGalleryTraitProposal:buildGalleryTraitProposal,foundTraits:foundTraits,
  mergeInbox:mergeInbox,wire:wire,rowsFromAppearance:rowsFromAppearance,
  proposalFromRows:proposalFromRows,appearanceFromRows:appearanceFromRows,
+ writeConfirmMessage:writeConfirmMessage,
  smartFillRows:smartFillRows,smartFillConflicts:smartFillConflicts,
  openBeePopup:openBeePopup,ROW_DEFS:ROW_DEFS};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;

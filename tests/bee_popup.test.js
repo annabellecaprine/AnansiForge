@@ -3,7 +3,7 @@ const fs=require('fs');
 const path=require('path');
 const {
   rowsFromAppearance, proposalFromRows, appearanceFromRows,
-  smartFillRows, smartFillConflicts, foundTraits
+  smartFillRows, smartFillConflicts, foundTraits, writeConfirmMessage
 }=require('../js/cross_pollinator.js');
 
 const zoe='Adult woman, warm brown skin, dark eyes, long dark wavy hair, athletic build, portrayed by Gina Torres.';
@@ -53,6 +53,38 @@ assert.strictEqual(appearanceFromRows([
   {id:'trait-actor-anchor',trait:'Actor anchor',short:'Gina Torres',long:'Gina Torres'}
 ]),'adult woman; amber');
 
+// Dedupe: fragments fully contained in a longer segment drop out.
+// Bradley's exact example collapses to the longest survivor only.
+assert.strictEqual(appearanceFromRows([
+  {id:'trait-skin',trait:'Skin',short:'',long:'Black woman'},
+  {id:'trait-hair',trait:'Hair',short:'',
+   long:'hair and a composed, confident presence'},
+  {id:'trait-build',trait:'Build',short:'',
+   long:'Tall, athletic Black woman with long dark hair and a composed, confident presence'}
+]),'Tall, athletic Black woman with long dark hair and a composed, confident presence');
+// Case/punctuation-insensitive containment; non-contained fragments kept,
+// survivor order preserved, exact duplicates keep the first.
+assert.strictEqual(appearanceFromRows([
+  {id:'trait-eyes',trait:'Eyes',short:'',long:'dark eyes'},
+  {id:'trait-skin',trait:'Skin',short:'',long:'Warm brown skin'},
+  {id:'trait-build',trait:'Build',short:'',
+   long:'Tall build, DARK  eyes! and warm-brown skin'}
+]),'Tall build, DARK  eyes! and warm-brown skin');
+assert.strictEqual(appearanceFromRows([
+  {id:'trait-age',trait:'Age',short:'',long:'adult woman'},
+  {id:'trait-eyes',trait:'Eyes',short:'',long:'amber eyes'},
+  {id:'trait-hair',trait:'Hair',short:'',long:'adult woman'}
+]),'adult woman; amber eyes');
+
+// Write confirm shows preview + current first line, truncated sensibly.
+const confirmMsg=writeConfirmMessage('New preview text.','Current first line\nsecond line');
+assert(confirmMsg.includes('Appearance preview: New preview text.'));
+assert(confirmMsg.includes('Current Appearance begins: Current first line'));
+assert(!confirmMsg.includes('second line'));
+const longConfirm=writeConfirmMessage('x'.repeat(900),'y'.repeat(400));
+assert(longConfirm.includes('…'));
+assert(longConfirm.length<900);
+
 // Smart Fill empty-only vs overwrite.
 const blank=rowsFromAppearance('');
 const filled=smartFillRows(blank,rows,false);
@@ -86,7 +118,17 @@ assert(bee.includes('data-bee-send>Send to Gallery'));
 assert(bee.includes('Smart Fill fills empty fields only. Overwriting asks first.'));
 assert(bee.includes("event.key==='Escape'"));
 assert(bee.includes('aria-label='));
-assert(index.includes('cross_pollinator.js?v=4'));
+assert(index.includes('cross_pollinator.js?v=5'));
+// Live preview pane above buttons, updated on row input and Smart Fill
+// re-render, with a plain empty state.
+assert(bee.includes('Appearance preview (what Write to Appearance will use)'));
+assert(bee.includes('data-bee-preview'));
+assert(bee.includes('readonly'));
+assert(bee.includes('Nothing yet — fill a trait row to preview the Appearance text.'));
+assert(bee.indexOf('data-bee-preview')<bee.indexOf('data-bee-smart'));
+assert(bee.includes("rowsMount.addEventListener('input'"));
+assert(bee.includes('updatePreview();'));
+assert(bee.includes('writeConfirmMessage(prose,current)'));
 assert(index.includes('template_editor.js?v=4'));
 
 console.log('bee popup ok');
