@@ -39,6 +39,10 @@
   let projectEditRevision = 0;
   let selectedLinkTarget = '';
   let projectEnsembleRefs = [];
+  // E6 ensemble assembly settings (UI next slice; compile reads these).
+  let projectEnsembleEndpointMode = 'both';
+  let projectRelationshipPriority = ['character', 'institution', 'ensemble'];
+  let projectEnsembleOverrides = {};
   let projectCastMode = 'baked';
   let projectDeliberateExclusions = [];
   let latestLorebookReceipt = null;
@@ -64,6 +68,82 @@
   }
   function finalContentFor(id, comp) {
     return contentOverrides[id] !== undefined ? contentOverrides[id] : consumerContent(comp);
+  }
+
+  // E6: normalized ensemble settings from a project record (defaults
+  // both-endpoints, character/institution/ensemble, no overrides).
+  function ensembleSettingsFrom(project) {
+    const E = window.AnansiEnsembleAssembly;
+    if (E && E.projectEnsembleSettings) return E.projectEnsembleSettings(project || {});
+    return { ensembleEndpointMode: 'both', relationshipPriority: ['character', 'institution', 'ensemble'], ensembleOverrides: {} };
+  }
+  function applyEnsembleSettings(project) {
+    const settings = ensembleSettingsFrom(project);
+    projectEnsembleEndpointMode = settings.ensembleEndpointMode;
+    projectRelationshipPriority = settings.relationshipPriority;
+    projectEnsembleOverrides = settings.ensembleOverrides;
+  }
+  function resetEnsembleSettings() { applyEnsembleSettings(null); }
+
+  // Renamed Relationships heading label from the saved shape, if any.
+  function relationshipHeadingLabel() {
+    try {
+      const templates = _shapeCacheState && _shapeCacheState.templates;
+      const character = templates && templates.character;
+      const el = character && Array.isArray(character.elements)
+        ? character.elements.find(e => e && e.id === 'ACS-CHAR-RELATIONSHIPS') : null;
+      return (el && el.label) || 'Relationships';
+    } catch (e) { return 'Relationships'; }
+  }
+
+  // E6 plan for the current staged cast + attached ensembleRefs.
+  // stagedComps: resolved staged records; attachedComps: resolved refs.
+  // nameById: id -> display name for block targets.
+  function buildEnsemblePlan(stagedComps, attachedComps, nameById) {
+    const E = window.AnansiEnsembleAssembly;
+    if (!E) return null;
+    // Explicit staged Ignore suppresses the same id arriving via refs.
+    // A staged ensemble content override wins for its section body while
+    // structured members/boxes still drive distribution.
+    const ignoredIds = new Set(stagedComps.filter(c => mappings[c.id] === 'ignore').map(c => c.id));
+    const stagedInputs = stagedComps
+      .filter(c => mappings[c.id] !== 'ignore')
+      .map(c => {
+        if (!E.isEnsembleCategory(c.category) || contentOverrides[c.id] === undefined) return c;
+        const fields = { ...((c.templateData && c.templateData.fields) || {}) };
+        Object.keys(fields).forEach(k => {
+          if (!/MEMBERS|ASSOCIATED|RELATIONSHIPS/.test(k)) delete fields[k];
+        });
+        return { ...c, content: contentOverrides[c.id],
+          templateData: { ...(c.templateData || {}), fields } };
+      });
+    const inputs = E.collectEnsembleInputs({
+      stagedComponents: stagedInputs,
+      attachedComponents: attachedComps.filter(c => !ignoredIds.has(c.id))
+    });
+    if (!inputs.ensembles.length && !inputs.institutions.length) return null;
+    const headingLabel = relationshipHeadingLabel();
+    const hasRelationships = {};
+    stagedComps.forEach(c => {
+      const fields = c.templateData && c.templateData.fields;
+      const fieldText = fields && typeof fields['ACS-CHAR-RELATIONSHIPS'] === 'string'
+        ? fields['ACS-CHAR-RELATIONSHIPS'].trim() : '';
+      hasRelationships[c.id] = Boolean(fieldText) ||
+        E.hasRelationshipsSection(finalContentFor(c.id, c), headingLabel);
+    });
+    const plan = E.planDistribution({
+      ensembles: inputs.ensembles,
+      institutions: inputs.institutions,
+      stagedIds: [...stagedIds],
+      endpointMode: projectEnsembleEndpointMode,
+      priorityOrder: [...projectRelationshipPriority],
+      overrides: projectEnsembleOverrides,
+      hasRelationships
+    });
+    plan._inputs = inputs;
+    plan._headingLabel = headingLabel;
+    plan._nameForId = id => (nameById && nameById[id]) || id;
+    return plan;
   }
 
   // Tweak Modal elements
@@ -130,6 +210,9 @@
       originStoryId: selectedLinkTarget.startsWith('story:') ? selectedLinkTarget.slice(6) : null,
       linkedReleaseId: selectedLinkTarget.startsWith('release:') ? selectedLinkTarget.slice(8) : null,
       ensembleRefs: [...projectEnsembleRefs],
+      ensembleEndpointMode: projectEnsembleEndpointMode,
+      relationshipPriority: [...projectRelationshipPriority],
+      ensembleOverrides: JSON.parse(JSON.stringify(projectEnsembleOverrides || {})),
       castMode: projectCastMode,
       deliberateExclusions: [...projectDeliberateExclusions]
     };
@@ -521,6 +604,7 @@
     selectedUniverseId = null;
     selectedLinkTarget = '';
     projectEnsembleRefs = [];
+    resetEnsembleSettings();
     projectCastMode = 'baked';
     projectDeliberateExclusions = [];
     projectDirty = false;
@@ -756,6 +840,7 @@
         selectedUniverseId = project.universeId || null;
         assembledDelphiResult = project.assembledDelphi || null;
         projectEnsembleRefs = [...(project.ensembleRefs || [])];
+        applyEnsembleSettings(project);
         projectCastMode = project.castMode || 'baked';
         projectDeliberateExclusions = [...(project.deliberateExclusions || [])];
         selectedLinkTarget = project.originStoryId ? `story:${project.originStoryId}` : (project.linkedReleaseId ? `release:${project.linkedReleaseId}` : '');
@@ -788,6 +873,7 @@
     assembledDelphiResult = null;
     selectedLinkTarget = '';
     projectEnsembleRefs = [];
+    resetEnsembleSettings();
     projectCastMode = 'baked';
     projectDeliberateExclusions = [];
     projectDirty = true;
@@ -1506,16 +1592,30 @@
 
   function updateTokensEstimate() {
     window.ForgeDB.getAllComponents().then(all => {
+      const E = window.AnansiEnsembleAssembly;
       let totalLength = 0;
+      const stagedComps = stagedIds.map(id => all.find(x => x.id === id)).filter(Boolean);
       stagedIds.forEach(id => {
         if (mappings[id] !== 'ignore') {
           const comp = all.find(x => x.id === id);
-          if (comp) {
+          // Staged ensembles/institutions compile as planner sections +
+          // distributed blocks, not whole consumer content (counted below).
+          if (comp && !(E && E.isEnsembleCategory(comp.category))) {
             const finalContent = finalContentFor(id, comp);
             totalLength += finalContent.length;
           }
         }
       });
+      // E6: planned injection + wrapped sections count toward tokens,
+      // including attached-but-unstaged ensembles/institutions.
+      if (E) {
+        const attachedComps = projectEnsembleRefs
+          .map(id => all.find(x => x.id === id)).filter(Boolean);
+        const nameById = {};
+        all.forEach(c => { nameById[c.id] = c.name.split(' - ')[0]; });
+        const plan = buildEnsemblePlan(stagedComps, attachedComps, nameById);
+        if (plan) totalLength += E.plannedTextLength(plan, plan._nameForId);
+      }
       totalTokensBadge.textContent = `${Math.round(totalLength / 4)} tokens`;
       runHealthCheck(all);
     });
@@ -1561,10 +1661,15 @@
     };
 
     const tagsSet = new Set();
+    const E = window.AnansiEnsembleAssembly;
+    const stagedComps = [];
+    const nameById = {};
 
     for (const id of stagedIds) {
       const comp = await window.ForgeDB.getComponent(id);
       if (!comp) continue;
+      stagedComps.push(comp);
+      nameById[comp.id] = comp.name.split(' - ')[0];
 
       const finalComp = { ...comp };
       // Override wins exactly; otherwise consumer content (templateData
@@ -1573,12 +1678,40 @@
       finalComp.content = finalContentFor(id, comp);
 
       const targetField = mappings[id];
-      if (targetField && targetField !== 'ignore') {
+      // E6: staged ensembles/institutions no longer compile whole consumer
+      // content; the planner emits their wrapped section + distribution.
+      const isEnsemble = E && E.isEnsembleCategory(comp.category);
+      if (targetField && targetField !== 'ignore' && !isEnsemble) {
         fields[targetField].push(finalComp);
       }
 
       if (Array.isArray(comp.tags)) {
         comp.tags.forEach(t => tagsSet.add(t));
+      }
+    }
+
+    // E6: attached ensembleRefs resolve even when unstaged; staged +
+    // attached dedupe by id inside collectEnsembleInputs. Unresolved
+    // conflict pairs inject nothing; export is never blocked.
+    const attachedComps = [];
+    for (const refId of projectEnsembleRefs) {
+      const comp = await window.ForgeDB.getComponent(refId);
+      if (comp) {
+        attachedComps.push(comp);
+        nameById[comp.id] = comp.name.split(' - ')[0];
+        if (Array.isArray(comp.tags)) comp.tags.forEach(t => tagsSet.add(t));
+      }
+    }
+    const ensemblePlan = buildEnsemblePlan(stagedComps, attachedComps, nameById);
+    if (ensemblePlan) {
+      // Block targets may be unstaged (either-endpoint mode): resolve names.
+      const missing = new Set();
+      Object.values(ensemblePlan.perMember).forEach(entry => {
+        entry.blocks.forEach(b => { if (b.toId && !nameById[b.toId]) missing.add(b.toId); });
+      });
+      for (const targetId of missing) {
+        const comp = await window.ForgeDB.getComponent(targetId);
+        if (comp) nameById[targetId] = comp.name.split(' - ')[0];
       }
     }
 
@@ -1609,8 +1742,17 @@
       return `### ${c.name.split(' - ')[0]}\n${(c.content || '').trim()}`;
     }).join('\n\n');
 
-    const personalityText = fields.personality.map(c => {
-      const cleanContent = injectComponentRelationships(c, relsBySource[c.id]);
+    const personalityParts = fields.personality.map(c => {
+      // E6 distributed blocks first (inside Relationships section, Raw
+      // fallback at end); manual Cast Relationships rows after them.
+      let distributed = (c.content || '').trim();
+      if (E && ensemblePlan && ensemblePlan.perMember[c.id]) {
+        distributed = E.appendDistributedBlocks(distributed, ensemblePlan.perMember[c.id].blocks, {
+          headingLabel: ensemblePlan._headingLabel,
+          nameForId: ensemblePlan._nameForId
+        });
+      }
+      const cleanContent = injectComponentRelationships({ ...c, content: distributed }, relsBySource[c.id]);
       const hasW22 = /\[character\(/i.test(cleanContent);
       const cleanName = c.name.split(' - ')[0];
       if (hasW22) {
@@ -1618,7 +1760,12 @@
       } else {
         return `[character("${cleanName}")\n{\n${cleanContent}\n}]`;
       }
-    }).join('\n\n');
+    });
+    // E6 wrapped ensemble/institution sections join personality after cast.
+    if (ensemblePlan) {
+      ensemblePlan.ensembleSections.forEach(section => personalityParts.push(section.wrapped));
+    }
+    const personalityText = personalityParts.join('\n\n');
 
     const scenarioText = fields.scenario.map(c => (c.content || '').trim()).join('\n\n');
     let finalScenarioText = scenarioText;
@@ -1664,7 +1811,16 @@
             stagedComponentIds: stagedIds,
             mappings: mappings,
             relationships: relationships,
-            universeId: selectedUniverseId
+            universeId: selectedUniverseId,
+            ensembleRefs: [...projectEnsembleRefs],
+            ensembleEndpointMode: projectEnsembleEndpointMode,
+            relationshipPriority: [...projectRelationshipPriority],
+            ensembleOverrides: JSON.parse(JSON.stringify(projectEnsembleOverrides || {})),
+            ensembleAssembly: ensemblePlan ? {
+              counts: ensemblePlan.counts,
+              conflicts: ensemblePlan.conflicts,
+              heldBack: ensemblePlan.heldBack
+            } : null
           }
         }
       }
@@ -1685,6 +1841,10 @@
         relationships: relationships,
         contentOverrides: contentOverrides,
         universeId: selectedUniverseId,
+        ensembleRefs: [...projectEnsembleRefs],
+        ensembleEndpointMode: projectEnsembleEndpointMode,
+        relationshipPriority: [...projectRelationshipPriority],
+        ensembleOverrides: JSON.parse(JSON.stringify(projectEnsembleOverrides || {})),
         assembledDelphi: assembledDelphiResult,
         compiledCard: card
       };
@@ -2451,6 +2611,9 @@
       originStoryId: null,
       linkedReleaseId: null,
       ensembleRefs: [],
+      ensembleEndpointMode: 'both',
+      relationshipPriority: ['character', 'institution', 'ensemble'],
+      ensembleOverrides: {},
       castMode: 'baked',
       deliberateExclusions: []
     });
@@ -2507,6 +2670,7 @@
     assembledDelphiResult = null;
     selectedLinkTarget = `story:${story.id}`;
     projectEnsembleRefs = [];
+    resetEnsembleSettings();
     projectCastMode = 'baked';
     projectDeliberateExclusions = [];
 
@@ -2522,6 +2686,9 @@
       originStoryId: story.id,
       linkedReleaseId: null,
       ensembleRefs: [],
+      ensembleEndpointMode: 'both',
+      relationshipPriority: ['character', 'institution', 'ensemble'],
+      ensembleOverrides: {},
       castMode: 'baked',
       deliberateExclusions: []
     });

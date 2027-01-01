@@ -1,6 +1,6 @@
-/* E6 slice 1: pure Ensemble/Institution assembly planner.
+/* E6: Ensemble/Institution assembly planner + compile helpers.
  *
- * No compile/UI wiring yet. Given attached ensembles/institutions and the
+ * Slice 2 wires these pure helpers into assembler compile; UI is next. Given attached ensembles/institutions and the
  * staged cast, planDistribution decides which relationship boxes inject
  * into which member, in what priority order, what is held back and why,
  * which same-pair boxes conflict, and the wrapped ensemble section text.
@@ -319,10 +319,137 @@
     };
   }
 
+
+  /* --- Slice 2 compile helpers (pure; assembler supplies records) --- */
+
+  function isEnsembleCategory(category) {
+    return category === 'ensemble' || category === 'institution';
+  }
+
+  /* Gather planner inputs from staged components + attached ensembleRefs,
+   * deduped by id. Staged wins on duplicate (same record either way). */
+  function collectEnsembleInputs(input) {
+    input = input || {};
+    var seen = {};
+    var ensembles = [];
+    var institutions = [];
+    function add(comp) {
+      if (!comp || !comp.id || seen[comp.id] || !isEnsembleCategory(comp.category)) return;
+      seen[comp.id] = true;
+      if (comp.category === 'institution') institutions.push(comp);
+      else ensembles.push(comp);
+    }
+    (input.stagedComponents || []).forEach(add);
+    (input.attachedComponents || []).forEach(add);
+    return { ensembles: ensembles, institutions: institutions, ids: Object.keys(seen) };
+  }
+
+  /* Project ensemble settings with defaults; unknown project fields are
+   * the caller's to preserve (mergeProjectRecord), this only normalizes
+   * the three E6 fields. */
+  function projectEnsembleSettings(project) {
+    var p = project || {};
+    var priority = Array.isArray(p.relationshipPriority)
+      ? p.relationshipPriority.filter(function (k) { return DEFAULT_PRIORITY.indexOf(k) !== -1; })
+      : [];
+    DEFAULT_PRIORITY.forEach(function (k) { if (priority.indexOf(k) === -1) priority.push(k); });
+    return {
+      ensembleEndpointMode: p.ensembleEndpointMode === 'either' ? 'either' : 'both',
+      relationshipPriority: priority,
+      ensembleOverrides: (p.ensembleOverrides && typeof p.ensembleOverrides === 'object' && !Array.isArray(p.ensembleOverrides))
+        ? clone(p.ensembleOverrides) : {}
+    };
+  }
+
+  function escapeRegExp(v) {
+    return String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /* Does generated character text carry a Relationships section? Template
+   * field presence counts even before heading search; headingLabel is the
+   * (possibly renamed) shape label for ACS-CHAR-RELATIONSHIPS. */
+  function hasRelationshipsSection(content, headingLabel) {
+    var labels = [headingLabel, 'Relationships'].filter(Boolean);
+    return labels.some(function (label) {
+      return new RegExp('^##\\s+' + escapeRegExp(label) + '\\s*$', 'mi').test(content || '');
+    });
+  }
+
+  function formatBlock(block, nameForId) {
+    var target = (nameForId && nameForId(block.toId)) || block.toId || '';
+    var suffix = '';
+    if (block.kind === 'ensemble' && block.source && block.source !== 'merged') {
+      suffix = ' (' + block.source + ')';
+    } else if (block.source === 'merged') {
+      suffix = ' (merged)';
+    }
+    return '- Toward ' + target + suffix + ': ' + block.text;
+  }
+
+  /* Append distributed institution/ensemble blocks inside the member's
+   * Relationships section when its heading is present (character prose
+   * stays in place; blocks follow it in planner priority order), else at
+   * the end under a fresh Relationships heading (Raw fallback). Manual
+   * Cast Relationships rows are injected by the assembler after this. */
+  function appendDistributedBlocks(content, blocks, options) {
+    options = options || {};
+    var distributed = (blocks || []).filter(function (b) { return b && b.kind !== 'character' && text(b.text); });
+    var raw = String(content || '').trim();
+    if (!distributed.length) return raw;
+    var lines = distributed.map(function (b) { return formatBlock(b, options.nameForId); });
+
+    if (/\[character\(/i.test(raw) && /\}\]\s*$/.test(raw)) {
+      var relLines = distributed.map(function (b) {
+        var target = (options.nameForId && options.nameForId(b.toId)) || b.toId || '';
+        return 'Relationship("' + String(target).replace(/"/g, "'") + '"="' +
+          String(b.text).replace(/"/g, "'") + '")';
+      });
+      return raw.replace(/\s*\}\]\s*$/, '\n' + relLines.join('\n') + '\n}]');
+    }
+
+    var labels = [options.headingLabel, 'Relationships'].filter(Boolean);
+    for (var i = 0; i < labels.length; i++) {
+      var heading = new RegExp('^##\\s+' + escapeRegExp(labels[i]) + '\\s*$', 'mi');
+      var match = heading.exec(raw);
+      if (!match) continue;
+      var sectionStart = match.index + match[0].length;
+      var rest = raw.slice(sectionStart);
+      var next = rest.search(/\n##\s+/);
+      if (next === -1) {
+        return raw + '\n' + lines.join('\n');
+      }
+      var insertAt = sectionStart + next;
+      return raw.slice(0, insertAt).replace(/\s+$/, '') + '\n' + lines.join('\n') + '\n' + raw.slice(insertAt + 1);
+    }
+    return (raw ? raw + '\n\n' : '') + '## Relationships\n' + lines.join('\n');
+  }
+
+  /* Character-length of everything the plan adds to compiled personality:
+   * wrapped sections + distributed block lines. Token estimate divides
+   * by 4 like the rest of the assembler. */
+  function plannedTextLength(plan, nameForId) {
+    if (!plan) return 0;
+    var total = 0;
+    (plan.ensembleSections || []).forEach(function (s) { total += (s.wrapped || '').length + 2; });
+    Object.keys(plan.perMember || {}).forEach(function (id) {
+      (plan.perMember[id].blocks || []).forEach(function (b) {
+        if (b.kind !== 'character' && text(b.text)) total += formatBlock(b, nameForId).length + 1;
+      });
+    });
+    return total;
+  }
+
   var api = {
     normalizeEnsembleRecord: normalizeEnsembleRecord,
     planDistribution: planDistribution,
     overrideKey: overrideKey,
+    isEnsembleCategory: isEnsembleCategory,
+    collectEnsembleInputs: collectEnsembleInputs,
+    projectEnsembleSettings: projectEnsembleSettings,
+    hasRelationshipsSection: hasRelationshipsSection,
+    formatBlock: formatBlock,
+    appendDistributedBlocks: appendDistributedBlocks,
+    plannedTextLength: plannedTextLength,
     DEFAULT_PRIORITY: DEFAULT_PRIORITY.slice()
   };
 
