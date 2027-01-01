@@ -2003,7 +2003,7 @@
 
   // Live token estimate for the picker (chars / 4, same heuristic as the engine).
   function hubEnsembleTokenEstimate(comps) {
-    return comps.reduce((sum, c) => sum + Math.max(1, Math.ceil(String(c.content || '').length / 4)), 0);
+    return comps.reduce((sum, c) => sum + Math.max(1, Math.ceil((window.AnansiTemplateConversion ? window.AnansiTemplateConversion.consumerContent(c) : String(c.content || '')).length / 4)), 0);
   }
 
   // D3: save an Ensemble run to the lightweight separate store. Never writes
@@ -2041,7 +2041,7 @@
   // chance of fitting the budget. Returns [firstHalfCfg, secondHalfCfg].
   function splitEnsembleConfig(cfg) {
     const comps = cfg.components || [];
-    const tokens = comps.map(c => Math.max(1, Math.ceil(String(c.content || '').length / 4)));
+    const tokens = comps.map(c => Math.max(1, Math.ceil((window.AnansiTemplateConversion ? window.AnansiTemplateConversion.consumerContent(c) : String(c.content || '')).length / 4)));
     const total = tokens.reduce((a, b) => a + b, 0);
     let acc = 0;
     let cut = 1;
@@ -2638,7 +2638,7 @@
         <div style="font-size:0.74rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">${g.label} (${items.length}) ${g.note ? `<span style="font-weight:400; text-transform:none;">${escapeHTML(g.note)}</span>` : ''}</div>
         ${items.map(c => {
           const checked = state.pickedIds.has(c.id);
-          const tokens = Math.max(1, Math.ceil(String(c.content || '').length / 4));
+          const tokens = Math.max(1, Math.ceil((window.AnansiTemplateConversion ? window.AnansiTemplateConversion.consumerContent(c) : String(c.content || '')).length / 4));
           return `<label style="display:flex; align-items:center; gap:6px; padding:3px 0; font-size:0.82rem; cursor:pointer;">
             <input type="checkbox" class="ens-picker-check" data-comp-id="${escapeHTML(c.id)}" ${checked ? 'checked' : ''} />
             <span style="color:var(--text-primary);">${escapeHTML(c.name || 'Untitled')}</span>

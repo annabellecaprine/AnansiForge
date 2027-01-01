@@ -110,7 +110,7 @@
 
         query = query.toLowerCase();
 
-        const matchItem = (item) => {
+        const matchItem = (item, isComponent = false) => {
             const tracker = item.tracker || {};
             const searchFields = [
                 item.name,
@@ -120,6 +120,15 @@
                 item.project || tracker.project,
                 ...(Array.isArray(item.tags) ? item.tags : [])
             ];
+            if (isComponent && window.AnansiTemplateConversion) {
+                let savedShapeRaw = null;
+                try {
+                    savedShapeRaw = localStorage.getItem(
+                        window.AnansiTemplateConversion.SAVED_SHAPE_KEY);
+                } catch (e) { savedShapeRaw = null; }
+                searchFields.push(window.AnansiTemplateConversion
+                    .searchableText(item, savedShapeRaw));
+            }
 
             for (const field of searchFields) {
                 if (typeof field === 'string') {
@@ -135,7 +144,7 @@
         const processList = (list, typeOverride = null) => {
             const results = [];
             for (const item of list) {
-                const match = matchItem(item);
+                const match = matchItem(item, typeOverride === 'component');
                 if (match) {
                     const resItem = { ...match.item };
                     if (typeOverride) resItem._uiType = typeOverride;

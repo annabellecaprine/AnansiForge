@@ -792,6 +792,18 @@
     return consumerContentInfo(component, shapeState).content;
   }
 
+  // Search/token parity: searchable text is exactly the model-facing
+  // consumer content. Private Notes are never searchable by default and
+  // Version Tag metadata is not content; name/tags stay the caller's job.
+  // Unknown-ID records fall back to the legacy mirror via consumerContent.
+  function searchableText(component, shapeState) {
+    return consumerContent(component, shapeState);
+  }
+
+  function consumerTokenCount(component, shapeState) {
+    return Math.round(searchableText(component, shapeState).length / 4);
+  }
+
   // Delphi standard-box completeness for a templateData record, exposed
   // outside the content snapshot so snapshot hashes/prompts stay identical
   // for complete records. "Missing" = standard box absent from the shape;
@@ -830,7 +842,8 @@
     defaultTemplate, defaultShapeState, validateTemplateShape, resolveShapeState,
     entryTypeForCategory, fieldText, updateFieldValue, validTemplateData,
     createEditorState, reparseRawState, buildTemplateData, generatedMirror, buildSavePayload,
-    consumerContent, consumerContentInfo, delphiCompleteness
+    consumerContent, consumerContentInfo, delphiCompleteness,
+    searchableText, consumerTokenCount
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AnansiTemplateConversion = api;

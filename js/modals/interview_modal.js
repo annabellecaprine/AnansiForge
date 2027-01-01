@@ -186,7 +186,7 @@
     const lineageBadge = activeComp.lineage ? `<span style="background:rgba(99,102,241,0.15); color:var(--accent); padding:2px 8px; border-radius:12px;">Lineage: ${escapeHTML(activeComp.lineage)}</span>` : '';
     const categoryBadge = `<span style="background:rgba(168,85,247,0.15); color:#c084fc; padding:2px 8px; border-radius:12px;">Category: ${escapeHTML(activeComp.category || 'character')}</span>`;
     const universeBadge = activeComp.tracker?.universe ? `<span style="background:rgba(56,189,248,0.15); color:#38bdf8; padding:2px 8px; border-radius:12px;">Universe: ${escapeHTML(activeComp.tracker.universe)}</span>` : '';
-    const tokenCount = Math.round((activeComp.content || '').length / 4);
+    const tokenCount = window.AnansiTemplateConversion ? window.AnansiTemplateConversion.consumerTokenCount(activeComp) : Math.round((activeComp.content || '').length / 4);
 
     metaEl.innerHTML = `
       ${categoryBadge}
@@ -297,8 +297,11 @@
 
     // Build system prompt for character
     let systemPrompt = `You are roleplaying as ${activeComp.name}.\n`;
-    if (activeComp.content) {
-      systemPrompt += `\n[Character Background, Personality, and Rules]:\n${activeComp.content}\n`;
+    const consumerBody = window.AnansiTemplateConversion
+      ? window.AnansiTemplateConversion.consumerContent(activeComp)
+      : (activeComp.content || '');
+    if (consumerBody) {
+      systemPrompt += `\n[Character Background, Personality, and Rules]:\n${consumerBody}\n`;
     }
     systemPrompt += `\nINSTRUCTIONS: Stay completely in character as ${activeComp.name}. Respond directly in character voice to the user's scenario/question. Use asterisks for physical actions (e.g. *crosses arms and scowls*). Keep responses focused and vivid.`;
 

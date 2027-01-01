@@ -267,9 +267,19 @@
       const lineageVal = filterLineage.value;
       const scenarioVal = filterScenario.value;
 
+      const templateConversion = window.AnansiTemplateConversion;
+      const savedShapeRaw = (() => {
+        try {
+          return templateConversion
+            ? localStorage.getItem(templateConversion.SAVED_SHAPE_KEY) : null;
+        } catch (e) { return null; }
+      })();
       const filtered = components.filter(comp => {
+        const searchable = templateConversion
+          ? templateConversion.searchableText(comp, savedShapeRaw)
+          : (comp.content || '');
         const matchesSearch = comp.name.toLowerCase().includes(search) ||
-          (comp.content || '').toLowerCase().includes(search) ||
+          searchable.toLowerCase().includes(search) ||
           (comp.tags || []).some(t => t.toLowerCase().includes(search));
         const matchesCat = cat === 'all' || comp.category === cat;
         const matchesLineage = lineageVal === 'all' || comp.lineage === lineageVal;
